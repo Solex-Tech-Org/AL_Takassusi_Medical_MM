@@ -4,7 +4,11 @@ sap.ui.define(["sap/ui/core/mvc/Controller"], function (Controller) {
     // nav item key -> route name
     const ROUTES = { case: "caseSessions", shared: "sharedNursing", report: "materialReport" };
     // route name -> nav item key
-    const KEYS = { home: "case", caseSessions: "case", casePeriod: "case", caseConsumption: "case", sharedNursing: "shared", materialReport: "report" };
+    const KEYS = {
+        home: "case", caseSessions: "case", casePeriod: "case", caseConsumption: "case",
+        sharedNursing: "shared", sharedNewTransaction: "shared", sharedTransaction: "shared",
+        materialReport: "report"
+    };
 
     return Controller.extend("aaml.material.controller.App", {
         onInit: function () {

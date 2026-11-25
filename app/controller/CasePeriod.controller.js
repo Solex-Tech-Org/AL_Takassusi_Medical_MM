@@ -23,7 +23,14 @@ sap.ui.define([
             this._updateCanClear();
         },
 
-        onBack: function () {
+        /** زرار Back (فوق على اليمين) والسهم اللي في كارت الفترة: الرجوع لسجل المعاملات. */
+        onBack: function (oEvent) {
+            // بنشيل الـ focus/active من الزرار عشان شكله يرجع طبيعي لما نرجع للصفحة دي تاني
+            const src = oEvent && oEvent.getSource && oEvent.getSource();
+            const dom = src && src.getDomRef && src.getDomRef();
+            if (dom && dom.blur) { dom.blur(); }
+            const inner = dom && dom.querySelector(".sapMBtnInner");
+            if (inner && inner.blur) { inner.blur(); }
             this.getOwnerComponent().getRouter().navTo("caseSessions");
         },
 

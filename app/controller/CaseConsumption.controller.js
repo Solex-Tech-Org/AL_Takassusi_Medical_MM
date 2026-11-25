@@ -31,8 +31,8 @@ sap.ui.define([
                 const options = contexts => contexts.map(context => context.getObject())
                     .sort((a, b) => Number(a.SortOrder || 0) - Number(b.SortOrder || 0))
                     .map(row => {
-                    return { key: row.Code, text: `${row.Code} - ${row.Description}` };
-                });
+                        return { key: row.Code, text: `${row.Code} - ${row.Description}` };
+                    });
                 const vm = this.getView().getModel("view");
                 vm.setProperty("/Hospitals", options(hospitalContexts));
                 vm.setProperty("/Modalities", options(modalityContexts));
@@ -68,6 +68,13 @@ sap.ui.define([
             this._clearSelection();
             this.byId("caseTable").unbindItems();
             this._applyFilters();
+            // Backfill missing SAP item numbers for already-posted cases in this period.
+            // A lookup failure must not prevent the user from opening the case review.
+            try {
+                await this.callAction("refreshSapDocumentItemsForPeriod", { dateFrom: this._from, dateTo: this._to });
+            } catch (e) {
+                console.warn("Could not refresh SAP material-document item numbers for the active period:", e);
+            }
             await this._recalculatePeriodRows(false);
         },
 

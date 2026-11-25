@@ -10,8 +10,10 @@ const { OPEN } = require('./case-consumption');
 const E = () => cds.entities('aaml.mc');
 const cfg = () => cds.env.aaml || {};
 const NUCLEAR = ['NuclearLiquid', 'NuclearPowder'];
-const closeResult = (c, message) => ({ DailyCloseId: c?.ID, ServiceDate: c?.ServiceDate, Version: c?.Version, Status: c?.Status,
-  Message: message ?? c?.ErrorMessage, SAPMaterialDocument: c?.SAPMaterialDocument, SAPMaterialDocumentYear: c?.SAPMaterialDocumentYear });
+const closeResult = (c, message) => ({
+  DailyCloseId: c?.ID, ServiceDate: c?.ServiceDate, Version: c?.Version, Status: c?.Status,
+  Message: message ?? c?.ErrorMessage, SAPMaterialDocument: c?.SAPMaterialDocument, SAPMaterialDocumentYear: c?.SAPMaterialDocumentYear
+});
 
 /**
  * Calculate waste for all POSTED Nuclear primary rows of a service day, grouped per source batch
@@ -37,8 +39,10 @@ async function computeWaste(serviceDate) {
     const actualVials = calc.r(totalMci / max);
     let wasteVials, base;
     if (g.row.MaterialClass === 'NuclearLiquid') {
-      const stock = await s4.getBatchStock({ material: g.row.Material, plant: g.row.Plant, storageLocation: g.row.StorageLocation,
-        batch: g.batch, serviceDate });
+      const stock = await s4.getBatchStock({
+        material: g.row.Material, plant: g.row.Plant, storageLocation: g.row.StorageLocation,
+        batch: g.batch, serviceDate
+      });
       if (!stock || !(Number(stock.ReceivedQty) > 0))
         throw new Error(`Daily receipt quantity for Liquid batch ${g.batch} is unavailable; configure the receipt-quantity source before daily close`);
       const w = calc.calculateLiquidDailyWaste({ receivedVials: Number(stock.ReceivedQty), maxMciPerVial: max, caseMci: totalMci });
@@ -54,17 +58,21 @@ async function computeWaste(serviceDate) {
     if (reconciled !== calc.r(wasteVials)) throw new Error(`Batch ${g.batch}: allocations do not reconcile to waste`);
     for (const a of alloc) {
       const item = g.items.find(i => i.row.ID === a.key);
-      lines.push({ row: item.row, Material: g.row.Material, Batch: g.batch, NuclearModel: g.row.NuclearModel, ActualVials: actualVials,
-        OpenedOrReceivedVials: base, GroupWasteVials: wasteVials, WasteVials: a.amount, WasteMci: calc.r(a.amount * max), AllocationShare: a.share });
+      lines.push({
+        row: item.row, Material: g.row.Material, Batch: g.batch, NuclearModel: g.row.NuclearModel, ActualVials: actualVials,
+        OpenedOrReceivedVials: base, GroupWasteVials: wasteVials, WasteVials: a.amount, WasteMci: calc.r(a.amount * max), AllocationShare: a.share
+      });
     }
   }
   return lines;
 }
 
 async function previewWaste(serviceDate) {
-  return (await computeWaste(serviceDate)).map(l => ({ Material: l.Material, Batch: l.Batch, NuclearModel: l.NuclearModel, ActualVials: l.ActualVials,
+  return (await computeWaste(serviceDate)).map(l => ({
+    Material: l.Material, Batch: l.Batch, NuclearModel: l.NuclearModel, ActualVials: l.ActualVials,
     OpenedOrReceivedVials: l.OpenedOrReceivedVials, WasteVials: l.GroupWasteVials, WasteMci: calc.r(l.GroupWasteVials * Number(l.row.MaximumMciPerVial)),
-    CaseId: l.row.CaseId, AllocationShare: l.AllocationShare, AllocatedVials: l.WasteVials }));
+    CaseId: l.row.CaseId, AllocationShare: l.AllocationShare, AllocatedVials: l.WasteVials
+  }));
 }
 
 async function executeDailyClose(serviceDate) {
@@ -88,14 +96,18 @@ async function executeDailyClose(serviceDate) {
   catch (e) { return { ServiceDate: serviceDate, Status: 'Error', Message: e.message }; }
 
   const ID = cds.utils.uuid(); const Version = (latest?.Version || 0) + 1;
-  const close = { ID, ServiceDate: serviceDate, DailyGroupKey: serviceDate, Version, WasteVials: calc.r(lines.reduce((s, l) => s + l.WasteVials, 0)),
-    Status: lines.length ? 'WastePending' : 'NoWaste', IdempotencyKey: payload.idempotencyKey(['WASTE', serviceDate, Version]) };
+  const close = {
+    ID, ServiceDate: serviceDate, DailyGroupKey: serviceDate, Version, WasteVials: calc.r(lines.reduce((s, l) => s + l.WasteVials, 0)),
+    Status: lines.length ? 'WastePending' : 'NoWaste', IdempotencyKey: payload.idempotencyKey(['WASTE', serviceDate, Version])
+  };
   await INSERT.into(DailyCloses).entries(close);
   if (!lines.length) return closeResult(close, 'No waste to post');
-  await INSERT.into(WasteAllocations).entries(lines.map(l => ({ DailyClose_ID: ID, Request_ID: l.row.ID, CaseId: l.row.CaseId, Hospital: l.row.Hospital,
+  await INSERT.into(WasteAllocations).entries(lines.map(l => ({
+    DailyClose_ID: ID, Request_ID: l.row.ID, CaseId: l.row.CaseId, Hospital: l.row.Hospital,
     Modality: l.row.Modality, Material: l.Material, Plant: l.row.Plant, StorageLocation: l.row.StorageLocation, Batch: l.Batch, NuclearModel: l.NuclearModel,
     ReceivedOrOpenedVials: l.OpenedOrReceivedVials, ActualVials: l.ActualVials, WasteVials: l.WasteVials, WasteMci: l.WasteMci, AllocationShare: l.AllocationShare,
-    PrimaryDocumentReference: l.row.PrimaryDocumentReference, Status: 'Pending' })));
+    PrimaryDocumentReference: l.row.PrimaryDocumentReference, Status: 'Pending'
+  })));
   await UPDATE(ConsumptionRequests).with({ DailyCloseId: ID, DailyGroupKey: serviceDate }).where({ ServiceDate: serviceDate, MaterialClass: { in: NUCLEAR }, Status: 'Posted' });
   return postWaste(close);
 }
@@ -133,8 +145,10 @@ async function postWaste(close) {
     const message = `SAP waste posting result is uncertain. Do not retry until the daily document is checked in SAP. ${e.message}`.slice(0, 500);
     await UPDATE(DailyCloses, close.ID).with({ Status: 'Blocked', ErrorMessage: message });
     await UPDATE(WasteAllocations).with({ Status: 'Error' }).where({ DailyClose_ID: close.ID });
-    await INSERT.into(PostingLogs).entries({ DailyClose_ID: close.ID, Scenario: 'NuclearWaste',
-      IdempotencyKey: close.IdempotencyKey, Outcome: 'TechnicalError', Message: message });
+    await INSERT.into(PostingLogs).entries({
+      DailyClose_ID: close.ID, Scenario: 'NuclearWaste',
+      IdempotencyKey: close.IdempotencyKey, Outcome: 'TechnicalError', Message: message
+    });
     return closeResult({ ...close, Status: 'Blocked', ErrorMessage: message }, message);
   }
   if (!res.success) return fail(res.Message, 'BusinessError');
@@ -158,11 +172,15 @@ async function postWaste(close) {
       if (found >= 0) { sapItem = postedItems[found]; usedItems.add(found); }
       else sapItem = null;
     }
-    await UPDATE(WasteAllocations, allocs[i].ID).with({ Status: 'Posted', SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear,
-      SAPMaterialDocumentItem: sapItem?.MaterialDocumentItem || null });
+    await UPDATE(WasteAllocations, allocs[i].ID).with({
+      Status: 'Posted', SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear,
+      SAPMaterialDocumentItem: sapItem?.MaterialDocumentItem || null
+    });
   }
-  await INSERT.into(PostingLogs).entries({ DailyClose_ID: close.ID, Scenario: 'NuclearWaste', IdempotencyKey: close.IdempotencyKey, Outcome: 'Success',
-    Message: res.Message, SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear });
+  await INSERT.into(PostingLogs).entries({
+    DailyClose_ID: close.ID, Scenario: 'NuclearWaste', IdempotencyKey: close.IdempotencyKey, Outcome: 'Success',
+    Message: res.Message, SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear
+  });
   return closeResult({ ...close, Status: 'Posted', SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear }, res.Message);
 }
 
@@ -171,11 +189,15 @@ async function reverseWaste(dailyCloseId, reason) {
   const { DailyCloses, WasteAllocations, Reversals } = E();
   const close = await SELECT.one.from(DailyCloses).where({ ID: dailyCloseId });
   if (!close || close.Status !== 'Posted') return closeResult(close, 'Only a posted NM Waste close can be reversed');
-  const res = await getS4Api().reverseMaterialDocument({ MaterialDocument: close.SAPMaterialDocument, MaterialDocumentYear: close.SAPMaterialDocumentYear,
-    Reason: reason, IdempotencyKey: close.IdempotencyKey + ':REV', PostingScenario: 'NuclearWaste' });
+  const res = await getS4Api().reverseMaterialDocument({
+    MaterialDocument: close.SAPMaterialDocument, MaterialDocumentYear: close.SAPMaterialDocumentYear,
+    Reason: reason, IdempotencyKey: close.IdempotencyKey + ':REV', PostingScenario: 'NuclearWaste'
+  });
   if (!res.success) return closeResult(close, res.Message);
-  await INSERT.into(Reversals).entries({ Scope: 'Waste', DailyClose_ID: close.ID, OriginalDocument: close.SAPMaterialDocument, OriginalDocumentYear: close.SAPMaterialDocumentYear,
-    ReversalDocument: res.MaterialDocument, ReversalDocumentYear: res.MaterialDocumentYear, Reason: reason });
+  await INSERT.into(Reversals).entries({
+    Scope: 'Waste', DailyClose_ID: close.ID, OriginalDocument: close.SAPMaterialDocument, OriginalDocumentYear: close.SAPMaterialDocumentYear,
+    ReversalDocument: res.MaterialDocument, ReversalDocumentYear: res.MaterialDocumentYear, Reason: reason
+  });
   await UPDATE(DailyCloses, close.ID).with({ Status: 'Reversed' });
   await UPDATE(WasteAllocations).with({ Status: 'Reversed' }).where({ DailyClose_ID: close.ID });
   return closeResult({ ...close, Status: 'Reversed' }, 'Waste reversed - a new daily close creates the next allocation version');
@@ -188,8 +210,10 @@ async function getNuclearPostingStatus(caseId) {
   for (const r of rows) {
     const w = (await SELECT.from(WasteAllocations).where({ Request_ID: r.ID }))[0];
     const wasteStatus = w ? w.Status : (r.Status === 'Posted' ? 'WastePending' : 'NotApplicable');
-    out.push({ CaseId: r.CaseId, PrimaryStatus: r.Status, PrimaryDocument: r.SAPMaterialDocument && `${r.SAPMaterialDocument}/${r.SAPMaterialDocumentYear}`,
-      WasteStatus: wasteStatus, WasteDocument: w?.SAPMaterialDocument && `${w.SAPMaterialDocument}/${w.SAPMaterialDocumentYear}`, DailyCloseId: r.DailyCloseId });
+    out.push({
+      CaseId: r.CaseId, PrimaryStatus: r.Status, PrimaryDocument: r.SAPMaterialDocument && `${r.SAPMaterialDocument}/${r.SAPMaterialDocumentYear}`,
+      WasteStatus: wasteStatus, WasteDocument: w?.SAPMaterialDocument && `${w.SAPMaterialDocument}/${w.SAPMaterialDocumentYear}`, DailyCloseId: r.DailyCloseId
+    });
   }
   return out;
 }

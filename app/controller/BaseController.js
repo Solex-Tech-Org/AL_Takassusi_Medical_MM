@@ -28,10 +28,12 @@ sap.ui.define(["sap/ui/core/mvc/Controller", "sap/m/MessageBox"], function (Cont
             return op.getBoundContext().getObject();
         },
 
-        /** Call an unbound OData V4 function. */
-        callFunction: function (name, params) {
-            const q = Object.entries(params).map(([k, v]) => `${k}=${typeof v === "string" ? `'${v.replace(/'/g, "''")}'` : v}`).join(",");
-            return this.getODataModel().bindContext(`/${name}(${q})`).requestObject();
+        /** Call an unbound OData V4 function using a deferred operation binding. */
+        callFunction: async function (name, params) {
+            const op = this.getODataModel().bindContext(`/${name}(...)`);
+            Object.entries(params || {}).forEach(([key, value]) => op.setParameter(key, value));
+            await op.execute();
+            return op.getBoundContext().getObject();
         },
 
         showError: function (e) { MessageBox.error(e && e.message ? e.message : String(e)); }

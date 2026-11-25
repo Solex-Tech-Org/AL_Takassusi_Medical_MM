@@ -7,8 +7,14 @@
   <Page showHeader="false" enableScrolling="true" class="app-page">
     <content>
       <VBox class="app-pad sapUiSizeCompact">
-        <Title text="{i18n>caseTitle}" level="H2" class="aamlPageTitle"/>
-        <Text text="{i18n>periodSubtitle}" class="aamlPageSubtitle"/>
+        <!-- Title + زرار Back (يمين الصفحة) بنفس شكل صفحة Case Consumption -->
+        <HBox justifyContent="SpaceBetween" alignItems="Start" class="aamlPageHeader">
+          <VBox>
+            <Title text="{i18n>caseTitle}" level="H2" class="aamlPageTitle"/>
+            <Text text="{i18n>periodSubtitle}" class="aamlPageSubtitle"/>
+          </VBox>
+          <Button text="{i18n>back}" icon="sap-icon://nav-back" type="Emphasized" press=".onBack" class="aamlBtn aamlBtnGo"/>
+        </HBox>
 
         <!-- ============ Consumption period: From / To + Get Consumption + Clear ============ -->
         <VBox class="aamlSection aamlSectionFirst">

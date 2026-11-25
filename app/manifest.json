@@ -107,9 +107,14 @@
           "target": "sharedNursing"
         },
         {
-          "pattern": "report",
-          "name": "materialReport",
-          "target": "materialReport"
+          "pattern": "shared/new",
+          "name": "sharedNewTransaction",
+          "target": "sharedNursingDetail"
+        },
+        {
+          "pattern": "shared/transaction/{id}",
+          "name": "sharedTransaction",
+          "target": "sharedNursingDetail"
         }
       ],
       "targets": {
@@ -128,6 +133,14 @@
         "sharedNursing": {
           "viewName": "SharedNursing",
           "viewId": "sharedNursing"
+        },
+        "sharedNursingDetail": {
+          "viewName": "SharedNursingDetail",
+          "viewId": "sharedNursingDetail"
+        },
+        "materialReport": {
+          "viewName": "MaterialReport",
+          "viewId": "materialReport"
         }
       }
     }

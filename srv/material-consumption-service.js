@@ -7,6 +7,8 @@ const cc = require('./lib/case-consumption');
 const dc = require('./lib/daily-close');
 const sn = require('./lib/shared-nursing');
 const cs = require('./lib/case-sessions');
+const { getS4Api } = require('../common/integration/s4-material-api');
+const productCatalogApi = require('../common/integration/s4-product-catalog-api');
 const { SELECT, INSERT, UPDATE } = cds.ql;
 
 /** Thin handler layer: all business logic lives in srv/lib + /common. */
@@ -120,6 +122,7 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
     this.on('calculateNuclear', req => cc.calculateRows(req.data.ids));
     this.on('postSelected', req => cc.postSelected(req.data.ids));
     this.on('refreshSapDocumentItems', () => cc.refreshSapDocumentItems());
+    this.on('refreshSapDocumentItemsForPeriod', req => cc.refreshSapDocumentItems(req.data));
     this.on('reversePrimary', req => cc.reversePrimary(req.data, req.user.id));
     this.on('determineLiquidBatch', req => cc.determineLiquidBatch(req.data.serviceDate));
     this.on('determinePowderBatch', req => cc.determinePowderBatch(req.data));
@@ -127,10 +130,132 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
     this.on('executeDailyClose', req => dc.executeDailyClose(req.data.serviceDate));
     this.on('reverseWaste', req => dc.reverseWaste(req.data.dailyCloseId, req.data.reason));
     this.on('getNuclearPostingStatus', req => dc.getNuclearPostingStatus(req.data.caseId));
+    this.on('listNursingAssignments', () => sn.listNursingAssignments());
+    this.on('READ', 'NursingAssignments', async () => {
+      const rows = await sn.listNursingAssignments();
+      return rows.map(row => ({
+        ID: [row.Plant, row.StorageLocation, row.Hospital, row.Modality].join('|'),
+        Hospital: row.Hospital,
+        Modality: row.Modality,
+        Plant: row.Plant,
+        StorageLocation: row.StorageLocation
+      }));
+    });
     this.on('searchNursingMaterials', req => sn.search(req.data));
     this.on('deriveSharedAssignment', req => sn.derive(req.data.hospital, req.data.modality));
     this.on('validateShared', req => sn.validate(req.data.input));
     this.on('postShared', req => sn.post(req.data.input));
+    this.on('listSharedTransactions', () => sn.listTransactions());
+    this.on('readSharedTransaction', req => sn.transactionDetail(req.data.ID));
+    this.on('saveSharedTransaction', req => sn.saveTransaction(req.data.input));
+    this.on('postSharedTransaction', req => sn.postTransaction(req.data.input));
+    this.on('deleteSharedTransaction', req => sn.deleteTransaction(req));
+    this.on('readSapMaterialDocumentItems', req => {
+      const { fromDate, toDate, plant, material, movementType } = req.data;
+      const validDate = value => {
+        const date = String(value || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+        const parsed = new Date(`${date}T00:00:00.000Z`);
+        return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+      };
+      if (!validDate(fromDate) || !validDate(toDate) || fromDate > toDate) {
+        return req.reject(400, 'Choose a valid From and To posting date for the S/4 search.');
+      }
+      return getS4Api().listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType });
+    });
+    this.on('readSapSharedNursingItems', async req => {
+      const postingDate = String(req.data.postingDate || '');
+      const validDate = /^\d{4}-\d{2}-\d{2}$/.test(postingDate)
+        && !Number.isNaN(Date.parse(`${postingDate}T00:00:00.000Z`))
+        && new Date(`${postingDate}T00:00:00.000Z`).toISOString().slice(0, 10) === postingDate;
+      if (!validDate) return req.reject(400, 'Choose a valid Shared Nursing posting date.');
+
+      const { MovementTypeConfig } = cds.entities('aaml.mc');
+      const movement = await SELECT.one.from(MovementTypeConfig).where({ Scenario: 'NursingShared' });
+      if (!movement?.GoodsMovementType) return req.reject(500, 'Shared Nursing movement type is not configured.');
+
+      const rows = await getS4Api().listMaterialDocumentItems({
+        fromDate: postingDate,
+        toDate: postingDate,
+        plant: '',
+        material: '',
+        movementType: movement.GoodsMovementType
+      });
+      const sharedRows = rows.filter(row => String(row.MaterialDocumentHeaderText || '').startsWith('AAML SN ')
+        && row.GoodsMovementIsCancelled !== true
+        && String(row.GoodsMovementIsCancelled).toLowerCase() !== 'true');
+      const materials = [...new Set(sharedRows.map(row => String(row.Material || '').trim()).filter(Boolean))];
+      const normalizeMaterial = value => String(value || '').trim().replace(/^0+(?=\d)/, '');
+      let productDetails = [];
+      try {
+        productDetails = await productCatalogApi.getProductDetailsByIds(materials);
+      } catch (error) {
+        console.warn('[shared-nursing-history] Could not read product details from S/4:', error.message || error);
+      }
+      const productsByMaterial = new Map(productDetails.map(product => [normalizeMaterial(product.Material), product]));
+      const unresolvedMaterials = materials.filter(material => !productsByMaterial.has(normalizeMaterial(material)));
+      const fallbackProducts = await Promise.all(unresolvedMaterials.map(async material => {
+        try {
+          const products = await productCatalogApi.searchProducts(material, { top: 100 });
+          const normalized = normalizeMaterial(material);
+          return products.find(product => normalizeMaterial(product.Product) === normalized
+            || normalizeMaterial(product.ProductOldID) === normalized) || null;
+        } catch (error) {
+          console.warn(`[shared-nursing-history] Could not search S/4 product ${material}:`, error.message || error);
+          return null;
+        }
+      }));
+      fallbackProducts.forEach((product, index) => {
+        if (!product) return;
+        const detail = {
+          Material: product.Product || product.ProductOldID,
+          ProductType: product.ProductType || '',
+          MaterialDescription: product.Description || '',
+          BaseUnit: product.BaseUnit || ''
+        };
+        productsByMaterial.set(normalizeMaterial(unresolvedMaterials[index]), detail);
+        productsByMaterial.set(normalizeMaterial(detail.Material), detail);
+      });
+      // Available on a history row is the S/4 balance saved immediately after
+      // its own posting. Looking up current stock here would assign the same
+      // current balance to every historical document for that material.
+      const { SharedConsumptions, SharedConsumptionItems } = cds.entities('aaml.mc');
+      const heads = await SELECT.from(SharedConsumptions)
+        .columns('ID', 'SAPMaterialDocument', 'SAPMaterialDocumentYear', 'Status')
+        .where({ PostingDate: postingDate });
+      const headsById = new Map(heads.map(head => [String(head.ID), head]));
+      const headIds = [...headsById.keys()];
+      const storedItems = headIds.length
+        ? await SELECT.from(SharedConsumptionItems).where({ Parent_ID: { in: headIds } })
+        : [];
+      const normalizeItem = value => String(value ?? '').trim().replace(/^0+/, '') || '0';
+      const snapshots = new Map();
+      const messages = new Map();
+      for (const stored of storedItems) {
+        const head = headsById.get(String(stored.Parent_ID));
+        if (!head) continue;
+        const document = stored.SAPMaterialDocument || (head.Status === 'Posted' ? head.SAPMaterialDocument : '');
+        const year = stored.SAPMaterialDocumentYear || (head.Status === 'Posted' ? head.SAPMaterialDocumentYear : '');
+        if (!document || !year || (stored.Status && stored.Status !== 'Posted')) continue;
+        const key = `${document}|${year}|${normalizeItem(stored.SAPMaterialDocumentItem)}|${normalizeMaterial(stored.Material)}`;
+        snapshots.set(key, stored.AvailableAfter ?? null);
+        if (String(stored.Message || '').trim()) messages.set(key, String(stored.Message).trim());
+      }
+      return Promise.all(sharedRows.map(async row => {
+        const material = String(row.Material || '').trim();
+        const snapshotKey = `${row.MaterialDocument}|${row.MaterialDocumentYear}|${normalizeItem(row.MaterialDocumentItem)}|${normalizeMaterial(material)}`;
+        const product = productsByMaterial.get(normalizeMaterial(material));
+        return {
+          ...row,
+          ProductType: row.ProductType || product?.ProductType || '',
+          MaterialDescription: row.MaterialDescription || product?.MaterialDescription || '',
+          EntryUnit: row.EntryUnit || product?.BaseUnit || '',
+          Available: snapshots.get(snapshotKey) ?? null,
+          Message: messages.get(snapshotKey) || null
+        };
+      }));
+    });
+    this.on('readSapHospitalModalityOptions', () => getS4Api().listHospitalModalityOptions());
     this.on('openSession', req => cs.openSession(req));
     this.on('deleteSession', req => cs.deleteSession(req));
     this.on('importCaseConsumption', async req => {

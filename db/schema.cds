@@ -1,9 +1,6 @@
 namespace aaml.mc;
 
-using {
-    cuid,
-    managed
-} from '@sap/cds/common';
+using {cuid, managed} from '@sap/cds/common';
 
 type MaterialClass   : String(20) enum {
     Normal;
@@ -209,15 +206,20 @@ entity Reversals : cuid, managed {
 }
 
 // ---------------- Shared Nursing ----------------
-@assert.unique: {Idempotency: [IdempotencyKey]}
+@assert.unique: {
+    Idempotency      : [IdempotencyKey],
+    TransactionNumber: [TransactionNo]
+}
 entity SharedConsumptions : cuid, managed {
+    TransactionNo           : String(20);
     PostingDate             : Date;
     Hospital                : Association to Hospitals;
     Modality                : Association to Modalities;
     Plant                   : String(10);
     StorageLocation         : String(10);
     CostCenter              : String(20);
-    Status                  : String(20); // Posted | Error
+    ProfitCenter            : String(20);
+    Status                  : String(20); // Draft | Posting | PartiallyPosted | Posted | Error | Blocked
     IdempotencyKey          : String(80);
     CorrelationId           : String(80);
     ExternalDocumentId      : String(80);
@@ -232,10 +234,15 @@ entity SharedConsumptionItems : cuid {
     Parent                  : Association to SharedConsumptions;
     Line                    : Integer;
     Material                : String(40);
+    ProductType             : String(20);
     MaterialDescription     : String(120);
     Quantity                : Qty;
     BUOM                    : String(10);
+    Status                  : String(20); // Draft | Posting | Posted | Error | Blocked
+    SAPMaterialDocument     : String(10);
+    SAPMaterialDocumentYear : String(4);
     SAPMaterialDocumentItem : String(6);
+    AvailableAfter          : Decimal(15, 3);
     Message                 : String(255);
 }
 
@@ -243,18 +250,18 @@ entity SharedConsumptionItems : cuid {
 // In production these values come from SAP material master / MM-FI configuration
 // via the integration layer. Local tables = replaceable staging/config.
 entity MaterialMaster {
-    key Material      : String(40);
-        ProductOldID  : String(40);
-        Description   : String(120);
-        MaterialType  : String(20); // Normal | Nuclear | Nursing
-        NuclearModel  : NuclearModel; // mandatory when MaterialType = Nuclear
-        ProductType   : String(10);
-        IsBatchManagementRequired : Boolean default false;
-        TotalShelfLife : Decimal(10, 3);
+    key Material                      : String(40);
+        ProductOldID                  : String(40);
+        Description                   : String(120);
+        MaterialType                  : String(20); // Normal | Nuclear | Nursing
+        NuclearModel                  : NuclearModel; // mandatory when MaterialType = Nuclear
+        ProductType                   : String(10);
+        IsBatchManagementRequired     : Boolean default false;
+        TotalShelfLife                : Decimal(10, 3);
         ShelfLifeExpirationDatePeriod : String(3);
-        BaseUnit      : String(10);
-        MaxMciPerVial : Qty;
-        Active        : Boolean default true;
+        BaseUnit                      : String(10);
+        MaxMciPerVial                 : Qty;
+        Active                        : Boolean default true;
 }
 
 entity ProcedureMaterialMap {
@@ -300,24 +307,24 @@ entity ModalityProfitCenterMappings {
 
 entity MovementTypeConfig {
     key Scenario          : PostingScenario;
-        GoodsMovementType : String(10); // approved custom GI type; Z01 prohibited
-        GoodsMovementCode : String(10); // header code (to be confirmed with Z API)
+        GoodsMovementType : String(10); // tenant-approved goods-issue type (Z01 confirmed for Normal test)
+        GoodsMovementCode : String(10); // goods issue code 03, confirmed by the custom API example
         Active            : Boolean default true;
 }
 
 // MOCK ONLY: stands in for S/4 batch/stock reads (see common/integration)
 entity BatchStockSnapshot : cuid {
-    Material                : String(40);
-    Plant                   : String(10);
-    StorageLocation         : String(10);
-    Batch                   : String(40);
-    UnrestrictedQty         : Qty;
-    ReceivedQty             : Qty;
-    ShelfLifeExpirationDate : Date;
-    BatchAvailabilityDate   : Date;
-    MatlBatchIsInRstrcdUseStock : Boolean default false;
-    BatchIsMarkedForDeletion : Boolean default false;
+    Material                      : String(40);
+    Plant                         : String(10);
+    StorageLocation               : String(10);
+    Batch                         : String(40);
+    UnrestrictedQty               : Qty;
+    ReceivedQty                   : Qty;
+    ShelfLifeExpirationDate       : Date;
+    BatchAvailabilityDate         : Date;
+    MatlBatchIsInRstrcdUseStock   : Boolean default false;
+    BatchIsMarkedForDeletion      : Boolean default false;
     BatchPlantIsMarkedForDeletion : Boolean default false;
-    InventoryStockType      : String(2) default '01';
-    InventorySpecialStockType : String(1);
+    InventoryStockType            : String(2) default '01';
+    InventorySpecialStockType     : String(1);
 }

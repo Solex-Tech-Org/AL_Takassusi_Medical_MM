@@ -1,5 +1,5 @@
 Scenario,GoodsMovementType,GoodsMovementCode,Active
 Normal,Z01,03,true
 NuclearConsumption,Z01,03,true
-NuclearWaste,DEMO-GI-NW,03,true
-NursingShared,DEMO-GI-NS,03,true
+NuclearWaste,Z01,03,true
+NursingShared,Z01,03,true

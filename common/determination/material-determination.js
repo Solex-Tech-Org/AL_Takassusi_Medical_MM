@@ -12,8 +12,13 @@ const issue = (code, message, technical = false) => ({ code, message, technical 
 const key = value => String(value ?? '').trim().toUpperCase();
 
 function shelfLifeDays(product) {
-    const amount = Number(product.TotalShelfLife);
-    if (!Number.isFinite(amount) || amount < 0) return null;
+    const rawAmount = product?.TotalShelfLife;
+    // SAP can return 0 for an unset shelf-life value. Do not classify that as
+    // a zero-day liquid nuclear material; the Liquid/Powder distinction would
+    // be guessed from incomplete product master data.
+    if (rawAmount === null || rawAmount === undefined || String(rawAmount).trim() === '') return null;
+    const amount = Number(rawAmount);
+    if (!Number.isFinite(amount) || amount <= 0) return null;
     const unit = key(product.ShelfLifeExpirationDatePeriod);
     // SAP's ShelfLifeExpirationDatePeriod values for this tenant:
     // blank = days, 1 = weeks, 2 = months, 3 = years.
@@ -95,8 +100,10 @@ async function locationFor(row) {
             return await slocApi.findByHospitalAndModality(row.Hospital, row.Modality, plant);
         } catch (error) {
             const notConfigured = error instanceof slocApi.NotConfiguredError;
-            return { error: issue(notConfigured ? 'SLOC_API_NOT_CONFIGURED' : 'SLOC_API_ERROR',
-                `Storage-location mapping lookup failed: ${error.message}`, !notConfigured) };
+            return {
+                error: issue(notConfigured ? 'SLOC_API_NOT_CONFIGURED' : 'SLOC_API_ERROR',
+                    `Storage-location mapping lookup failed: ${error.message}`, !notConfigured)
+            };
         }
     }
     return localLocations(row, plant);

@@ -3,21 +3,27 @@
 const cds = require('@sap/cds');
 const { SELECT } = cds.ql;
 const { remoteReadsEnabled, remotePostingEnabled } = require('./s4-config');
+const productCatalogApi = require('./s4-product-catalog-api');
+const log = cds.log('remote');
 
 const SERVICES = {
     batch: 'AAML_BatchApi',
     stock: 'AAML_MaterialStockApi',
     document: 'AAML_MaterialDocumentApi',
-    posting: 'AAML_MaterialPostingApi'
+    posting: 'AAML_MaterialPostingApi',
+    costCenterLookup: 'AAML_CostCenterLookupApi'
 };
 class NotConfiguredError extends Error { }
 const cfg = () => cds.env.aaml?.s4 || {};
 const validFieldName = value => /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(value || '').trim());
 const escapeOData = value => String(value ?? '').replace(/'/g, "''");
 const rowsOf = data => {
-    // CAP's OData V2 client unwraps d.results to a plain array before returning it.
+    // CAP's OData V2 client unwraps d / d.results before returning, so a single entity
+    // (e.g. a key-predicate read) arrives as a plain object and a collection as an array.
     if (Array.isArray(data)) return data;
-    const rows = data?.value ?? data?.results ?? data?.d?.results ?? data?.d ?? [];
+    if (!data || typeof data !== 'object') return [];
+    const rows = data.value ?? data.results ?? data.d?.results ?? data.d;
+    if (rows === undefined) return [data];   // already-unwrapped single entity
     return Array.isArray(rows) ? rows : (rows ? [rows] : []);
 };
 const resultOf = data => data?.d ?? data?.value ?? data ?? {};
@@ -30,6 +36,44 @@ const dateOnly = value => {
     if (sapDate) return new Date(Number(sapDate[1])).toISOString().slice(0, 10);
     return raw.slice(0, 10);
 };
+const responseBodyOf = value => {
+    if (Buffer.isBuffer(value)) value = value.toString('utf8');
+    if (typeof value === 'string') {
+        try { return JSON.parse(value); } catch { return value; }
+    }
+    return value;
+};
+const responseHeader = (headers, name) => {
+    if (!headers) return undefined;
+    if (typeof headers.get === 'function') return headers.get(name);
+    const key = Object.keys(headers).find(value => value.toLowerCase() === name.toLowerCase());
+    return key ? headers[key] : undefined;
+};
+const sapMessageFromHeader = headers => {
+    const raw = responseHeader(headers, 'sap-message');
+    const value = responseBodyOf(raw);
+    if (value && typeof value === 'object') {
+        const message = value.message?.value ?? value.message ?? value.Message;
+        return typeof message === 'string' && message.trim() ? message.trim() : null;
+    }
+    return null;
+};
+const sapMessageFromBody = body => {
+    const value = responseBodyOf(body);
+    const candidates = [
+        value?.Message,
+        value?.message?.value,
+        typeof value?.message === 'string' ? value.message : null,
+        value?.error?.message?.value,
+        typeof value?.error?.message === 'string' ? value.error.message : null,
+        value?.d?.Message,
+        value?.d?.message?.value,
+        typeof value?.d?.message === 'string' ? value.d.message : null
+    ];
+    const message = candidates.find(candidate => typeof candidate === 'string' && candidate.trim());
+    return message ? message.trim() : null;
+};
+const sapMessageFrom = (headers, body) => sapMessageFromHeader(headers) || sapMessageFromBody(body);
 
 /** Required tenant-specific posting configuration. */
 function getRemotePostingConfigIssues({ scenario } = {}) {
@@ -37,15 +81,32 @@ function getRemotePostingConfigIssues({ scenario } = {}) {
     if (!remotePostingEnabled(scenario)) return [];
     if (scenario === null) return [];
     const issues = [];
-    const postPath = String(config.goodsIssuePostPath || '').trim();
-    if (!postPath.startsWith('/') || postPath === '/') issues.push({ code: 'GI_PATH_NOT_CONFIGURED', message: 'Configure the SAP goods-issue post path beginning with /' });
 
-    const lookupPath = String(config.goodsIssueCaseLookupPath || '').trim();
-    if (!lookupPath.startsWith('/') || lookupPath === '/') {
-        issues.push({ code: 'CASE_LOOKUP_PATH_NOT_CONFIGURED', message: 'Configure the S/4 material-document lookup path used to confirm a case posting' });
-    }
-    if (!validFieldName(config.goodsIssueCaseLookupField)) {
-        issues.push({ code: 'CASE_LOOKUP_FIELD_NOT_CONFIGURED', message: 'Configure the S/4 field used to find a material document by Case ID' });
+    if (scenario === 'NursingShared') {
+        const postPath = String(config.sharedNursingPostPath || '/A_MaterialDocumentHeader').trim();
+        if (!postPath.startsWith('/') || postPath === '/') {
+            issues.push({ code: 'SHARED_POST_PATH_INVALID', message: 'The Standard SAP material-document header path for Shared Nursing must begin with /' });
+        }
+        const costCenterPath = String(config.costCenterLookupPath || '').trim();
+        if (!costCenterPath.startsWith('/') || costCenterPath === '/') {
+            issues.push({ code: 'COST_CENTER_LOOKUP_PATH_NOT_CONFIGURED', message: 'Configure the S/4 Hospital + Modality cost-center lookup path before Shared Nursing posting' });
+        }
+        const lookupPath = String(config.goodsIssueCaseLookupPath || '').trim();
+        if (!lookupPath.startsWith('/') || lookupPath === '/') {
+            issues.push({ code: 'MATERIAL_DOCUMENT_ITEMS_PATH_NOT_CONFIGURED', message: 'Configure the Standard SAP material-document item path used to verify Shared Nursing posting' });
+        }
+    } else {
+        const postPath = String(config.goodsIssuePostPath || '').trim();
+        if (!postPath.startsWith('/') || postPath === '/') {
+            issues.push({ code: 'GI_PATH_NOT_CONFIGURED', message: 'Configure the SAP goods-issue post path beginning with /' });
+        }
+        const lookupPath = String(config.goodsIssueCaseLookupPath || '').trim();
+        if (!lookupPath.startsWith('/') || lookupPath === '/') {
+            issues.push({ code: 'CASE_LOOKUP_PATH_NOT_CONFIGURED', message: 'Configure the S/4 material-document lookup path used to confirm a case posting' });
+        }
+        if (!validFieldName(config.goodsIssueCaseLookupField)) {
+            issues.push({ code: 'CASE_LOOKUP_FIELD_NOT_CONFIGURED', message: 'Configure the S/4 field used to find a material document by Case ID' });
+        }
     }
     return issues;
 }
@@ -54,6 +115,85 @@ async function remoteRows(serviceName, path) {
     const api = await cds.connect.to(serviceName);
     const response = await api.send('GET', path, undefined, { accept: 'application/json' });
     return rowsOf(response);
+}
+
+async function remoteRowsPaged(api, path, { filter, select, orderBy, inlineCount = true }) {
+    const pageSize = 500;
+    const allRows = [];
+    let skip = 0;
+    let pagePath;
+
+    for (let pageNo = 0; pageNo < 1000; pageNo++) {
+        if (!pagePath) {
+            const params = [];
+            if (filter) params.push(`$filter=${encodeURIComponent(filter)}`);
+            if (select) params.push(`$select=${encodeURIComponent(select)}`);
+            if (orderBy) params.push(`$orderby=${encodeURIComponent(orderBy)}`);
+            if (inlineCount) params.push('$inlinecount=allpages');
+            params.push(`$top=${pageSize}`, `$skip=${skip}`);
+            pagePath = `${path}?${params.join('&')}`;
+        }
+
+        const response = await api.send('GET', pagePath, undefined, { accept: 'application/json' });
+        const rows = rowsOf(response);
+        allRows.push(...rows);
+
+        const envelope = response?.d || response;
+        const next = envelope?.__next || envelope?.['@odata.nextLink'];
+        if (next) {
+            const nextQuery = new URL(next, 'https://sap.invalid').search;
+            if (!nextQuery) break;
+            pagePath = `${path}${nextQuery}`;
+            continue;
+        }
+
+        const count = Number(envelope?.__count ?? envelope?.['@odata.count']);
+        if (Number.isFinite(count) && allRows.length < count) {
+            skip = allRows.length;
+            pagePath = undefined;
+            continue;
+        }
+        if (!Number.isFinite(count) && rows.length === pageSize) {
+            skip += pageSize;
+            pagePath = undefined;
+            continue;
+        }
+        break;
+    }
+    return allRows;
+}
+
+async function getHospitalModalityCostCenters(hospital, modality) {
+    const path = String(cfg().costCenterLookupPath || '').trim();
+    if (!path.startsWith('/') || path === '/') {
+        throw new NotConfiguredError('S/4 Hospital + Modality cost-center lookup path is not configured');
+    }
+
+    const filter = `Hospital eq '${escapeOData(hospital)}' and Modality eq '${escapeOData(modality)}'`;
+    const query = `${path}?$filter=${encodeURIComponent(filter)}&$select=CostCenter,ProfitCenter,ControllingArea,CompanyCode&$format=json`;
+    return remoteRows(SERVICES.costCenterLookup, query);
+}
+
+async function listHospitalModalityOptions() {
+    const path = String(cfg().costCenterLookupPath || '').trim();
+    if (!path.startsWith('/') || path === '/') {
+        throw new NotConfiguredError('S/4 Hospital + Modality cost-center lookup path is not configured');
+    }
+
+    const api = await cds.connect.to(SERVICES.costCenterLookup);
+    const rows = await remoteRowsPaged(api, path, {
+        select: 'Hospital,Modality',
+        orderBy: 'Hospital,Modality',
+        inlineCount: false
+    });
+    const options = new Map();
+    for (const row of rows) {
+        const hospital = String(row.Hospital || '').trim();
+        const modality = String(row.Modality || '').trim();
+        if (!hospital || !modality) continue;
+        options.set(`${hospital}\u0000${modality}`, { Hospital: hospital, Modality: modality });
+    }
+    return [...options.values()];
 }
 
 function unrestricted(rows) {
@@ -89,7 +229,7 @@ class RemoteS4MaterialApi {
         return unrestricted(rows);
     }
 
-    async _listBatchStock({ material, plant, storageLocation, serviceDate }, includeZero = false) {
+    async _listBatchStock({ material, plant, storageLocation, serviceDate, batch: debugBatch }, includeZero = false) {
         const batchFilter = `Material eq '${escapeOData(material)}'`;
         const plantFilter = `Material eq '${escapeOData(material)}' and Plant eq '${escapeOData(plant)}'`;
         const [batchRows, plantRows, stockRows] = await Promise.all([
@@ -106,6 +246,16 @@ class RemoteS4MaterialApi {
             if (!stock.Batch) continue;
             const name = String(stock.Batch);
             totals.set(name, (totals.get(name) || 0) + Number(stock.MatlWrhsStkQtyInMatlBaseUnit || 0));
+        }
+        if (debugBatch) {
+            const b = batches.get(String(debugBatch));
+            const pb = plantBatches.get(String(debugBatch));
+            console.log('[batch-debug]', JSON.stringify({
+                material, plant, storageLocation, batch: debugBatch, serviceDate,
+                batchRowCount: batchRows.length, plantRowCount: plantRows.length, stockRowCount: stockRows.length,
+                inBatch: !!b, inBatchPlant: !!pb, stockQty: totals.get(String(debugBatch)) ?? null,
+                eligibility: b ? eligibleBatch(b, pb, {}, serviceDate) : null
+            }));
         }
         const result = [];
         for (const [batchName, batch] of batches) {
@@ -132,6 +282,7 @@ class RemoteS4MaterialApi {
         const rows = await this._listBatchStock(args, true);
         const batch = rows.find(row => row.Batch === args.batch) || null;
         if (batch) batch.ReceivedQty = await this._dailyReceivedQuantity(args);
+        console.log('[batch-debug] result', JSON.stringify({ batch: args.batch, found: !!batch, ReceivedQty: batch?.ReceivedQty ?? null }));
         return batch;
     }
 
@@ -147,7 +298,10 @@ class RemoteS4MaterialApi {
         const date = dateOnly(serviceDate);
         if (!itemsPath.startsWith('/') || itemsPath === '/' || !headerPath.startsWith('/') || headerPath === '/'
             || !validFieldName(quantityField) || !validFieldName(dateField)
-            || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+            || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            console.log('[receipt-debug] returning null (config/date invalid)', JSON.stringify({ serviceDate, date, itemsPath, headerPath, quantityField, dateField }));
+            return null;
+        }
         const filters = [
             `Material eq '${escapeOData(material)}'`,
             `Plant eq '${escapeOData(plant)}'`,
@@ -174,11 +328,16 @@ class RemoteS4MaterialApi {
                 `${headerPath}(${headerKey})?$select=${dateField}&$format=json`);
             return [key, dateOnly(headerRows[0]?.[dateField])];
         })));
-        return items.reduce((sum, item) => {
+        const total = items.reduce((sum, item) => {
             const key = `${item.MaterialDocumentYear}|${item.MaterialDocument}`;
             if (postingDates.get(key) !== date || bool(item.GoodsMovementIsCancelled)) return sum;
             return sum + Math.max(0, Number(item[quantityField] || 0));
         }, 0);
+        console.log('[receipt-debug]', JSON.stringify({
+            material, plant, storageLocation, batch, serviceDate, date, movementTypes,
+            itemCount: items.length, docs: [...documents.keys()], postingDates: [...postingDates], total
+        }));
+        return total;
     }
 
     async listBatchStock(args) {
@@ -190,9 +349,19 @@ class RemoteS4MaterialApi {
         return rows.reduce((sum, row) => sum + Number(row.MatlWrhsStkQtyInMatlBaseUnit || 0), 0);
     }
 
+    getHospitalModalityCostCenters(hospital, modality) {
+        return getHospitalModalityCostCenters(hospital, modality);
+    }
+
+    listHospitalModalityOptions() {
+        return listHospitalModalityOptions();
+    }
+
     _documentPath() {
         const path = String(cfg().goodsIssuePostPath || '').trim();
-        if (!path.startsWith('/') || path === '/') throw new NotConfiguredError('Configure a goods-issue post path beginning with /');
+        if (!path.startsWith('/') || path === '/') {
+            throw new NotConfiguredError('Configure a goods-issue post path beginning with /');
+        }
         return path;
     }
 
@@ -213,6 +382,8 @@ class RemoteS4MaterialApi {
                     EntryUnit: item.EntryUnit
                 };
                 if (item.Batch) row.Batch = item.Batch;
+                const profitCenter = item.ProfitCenter ?? payload.ProfitCenter;
+                if (profitCenter) row.ProfitCenter = profitCenter;
                 const caseId = item.CaseId ?? payload.CaseId;
                 const hospital = item.Hospital ?? payload.Hospital;
                 const modality = item.Modality ?? payload.Modality;
@@ -224,9 +395,131 @@ class RemoteS4MaterialApi {
         };
     }
 
+    _sharedStandardDocumentBody(payload) {
+        const asSapDateTime = value => {
+            const date = dateOnly(value);
+            return date ? `${date}T00:00:00` : '';
+        };
+        return {
+            GoodsMovementCode: String(payload.GoodsMovementCode || '03'),
+            PostingDate: asSapDateTime(payload.PostingDate),
+            DocumentDate: asSapDateTime(payload.DocumentDate || payload.PostingDate),
+            MaterialDocumentHeaderText: String(payload.MaterialDocumentHeaderText || '').slice(0, 25),
+            to_MaterialDocumentItem: {
+                results: (payload.Items || []).map(item => {
+                    const row = {
+                        GoodsMovementType: item.GoodsMovementType,
+                        Material: item.Material,
+                        Plant: item.Plant,
+                        StorageLocation: item.StorageLocation,
+                        // SAP's OData V2 material-document API expects the decimal
+                        // quantity as a JSON string (for example, "15").
+                        QuantityInEntryUnit: String(item.Quantity),
+                        EntryUnit: item.EntryUnit
+                    };
+                    const costCenter = item.CostCenter ?? payload.CostCenter;
+                    if (costCenter) row.CostCenter = costCenter;
+                    return row;
+                })
+            }
+        };
+    }
+
+    async _sendSharedStandardDocument(api, path, data) {
+        // CAP's public remote-service send() API returns the OData body but drops
+        // successful response headers. The SAP OData V2 message is carried in
+        // the `sap-message` header, so use CAP's native HTTP adapter here to
+        // keep the same destination resolution, CSRF handling, and timeout while
+        // retaining the response headers for the UI.
+        const { executeHttpRequest } = require('@sap/cds/libx/_runtime/remote/utils/fetchClient');
+        const jwt = cds.context?.user?.authInfo?.token?.jwt;
+        let destination = api.destination;
+        if (typeof destination === 'string') {
+            destination = { destinationName: destination, ...api.destinationOptions };
+            if (jwt !== undefined) destination.jwt = jwt;
+        } else if (destination?.forwardAuthToken) {
+            destination = {
+                ...destination,
+                headers: { ...(destination.headers || {}) },
+                authentication: 'NoAuthentication'
+            };
+            delete destination.forwardAuthToken;
+            if (jwt) destination.headers.authorization = `Bearer ${jwt}`;
+        }
+
+        const correlationId = cds.context?.id;
+        const basePath = String(api.path || '').replace(/\/+$/, '');
+        const requestPath = path.startsWith('/') ? path : `/${path}`;
+        const headers = {
+            accept: 'application/json',
+            'content-type': 'application/json',
+            ...(correlationId ? { 'x-correlation-id': correlationId, 'x-correlationid': correlationId } : {})
+        };
+        return executeHttpRequest(destination, {
+            method: 'POST',
+            url: `${basePath}${requestPath}`,
+            data,
+            headers,
+            timeout: api.requestTimeout,
+            csrf: api.csrf
+        });
+    }
+
+    async _postSharedStandardDocument(payload) {
+        const path = String(cfg().sharedNursingPostPath || '/A_MaterialDocumentHeader').trim();
+        if (!path.startsWith('/') || path === '/') {
+            throw new NotConfiguredError('The Standard SAP material-document header path for Shared Nursing must begin with /');
+        }
+        const data = this._sharedStandardDocumentBody(payload);
+        const api = await cds.connect.to(SERVICES.document);
+        let response;
+        try {
+            response = await this._sendSharedStandardDocument(api, path, data);
+        } catch (error) {
+            const statusCandidates = [error.reason?.response?.status, error.response?.status, error.reason?.statusCode, error.reason?.status,
+            /status (\d{3})/i.exec(String(error.message || error.reason?.message || ''))?.[1], error.statusCode, error.status]
+                .map(Number).filter(Number.isFinite);
+            const status = statusCandidates.find(code => code >= 400 && code < 500) ?? statusCandidates[0];
+            const responseHeaders = error.response?.headers || error.reason?.response?.headers;
+            const responseBody = error.response?.body || error.response?.data || error.reason?.response?.body || error.reason?.response?.data
+                || error.reason?.body || error.body;
+            const sapMessage = sapMessageFrom(responseHeaders, responseBody);
+            console.error('[s4-shared-posting] request failed', {
+                status, message: error.message,
+                body: JSON.stringify(responseBodyOf(responseBody) ?? null)?.slice(0, 2000)
+            });
+            const sapError = responseBodyOf(responseBody);
+            const sapRejected = String(sapError?.Status || '').trim().toUpperCase() === 'ERROR' && !!sapMessage;
+            if (sapRejected || (status >= 400 && status < 500 && status !== 408 && status !== 429)) {
+                return { success: false, Message: String(sapMessage || error.message || `Standard SAP API rejected the request (HTTP ${status})`) };
+            }
+            if (sapMessage) error.sapMessage = sapMessage;
+            throw error;
+        }
+
+        const responseData = response?.data;
+        const header = resultOf(responseData);
+        const document = header.MaterialDocument;
+        const year = header.MaterialDocumentYear;
+        const success = !!(document && year);
+        if (!success) console.error('[s4-shared-posting] SAP returned', JSON.stringify(header).slice(0, 2000));
+        return {
+            success,
+            MaterialDocument: document,
+            MaterialDocumentYear: year,
+            Items: [],
+            Message: sapMessageFrom(response.headers, responseData) || (success
+                ? null
+                : 'Standard SAP API did not return a material document number/year')
+        };
+    }
+
     async postMaterialDocument(payload) {
         const configIssues = getRemotePostingConfigIssues({ scenario: payload.PostingScenario });
-        if (configIssues.length) throw new NotConfiguredError(configIssues.map(issue => issue.message).join('; '));
+        if (configIssues.length) {
+            throw new NotConfiguredError(configIssues.map(issue => issue.message).join('; '));
+        }
+        if (payload.PostingScenario === 'NursingShared') return this._postSharedStandardDocument(payload);
         const path = this._documentPath();
         const data = this._documentBody(payload);
         const api = await cds.connect.to(SERVICES.posting);
@@ -239,8 +532,13 @@ class RemoteS4MaterialApi {
                 'x-external-document-id': payload.ExternalDocumentId
             });
         } catch (error) {
-            const status = Number(error.statusCode || error.status || error.response?.status || error.reason?.response?.status);
-            const responseBody = error.response?.body || error.response?.data || error.reason?.response?.body || error.reason?.response?.data;
+            // CAP wraps the remote 4xx as a 502, so prefer the real upstream status when several are present.
+            const statusCandidates = [error.reason?.response?.status, error.response?.status, error.reason?.statusCode, error.reason?.status,
+            /status (\d{3})/i.exec(String(error.message || error.reason?.message || ''))?.[1], error.statusCode, error.status]
+                .map(Number).filter(Number.isFinite);
+            const status = statusCandidates.find(code => code >= 400 && code < 500) ?? statusCandidates[0];
+            const responseBody = error.response?.body || error.response?.data || error.reason?.response?.body || error.reason?.response?.data
+                || error.reason?.body || error.body;
             let sapError = responseBody;
             if (Buffer.isBuffer(sapError)) sapError = sapError.toString('utf8');
             if (typeof sapError === 'string') {
@@ -251,16 +549,20 @@ class RemoteS4MaterialApi {
                 sapError?.message?.value,
                 typeof sapError?.message === 'string' ? sapError.message : null,
                 sapError?.error?.message?.value,
-                typeof sapError?.error?.message === 'string' ? sapError.error.message : null
+                typeof sapError?.error?.message === 'string' ? sapError.error.message : null,
+                error.reason?.message
             ].find(message => typeof message === 'string' && message.trim());
+            console.error('[s4-posting] request failed', { status, message: error.message, body: typeof sapError === 'string' ? sapError.slice(0, 2000) : JSON.stringify(sapError ?? null)?.slice(0, 2000) });
             // A received client-error response is a definite rejection. Network failures,
             // timeouts and server errors remain uncertain and are handled by the lookup guard.
-            if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+            const sapRejected = String(sapError?.Status || '').trim().toUpperCase() === 'ERROR' && !!sapMessage;
+            if (sapRejected || (status >= 400 && status < 500 && status !== 408 && status !== 429)) {
                 return { success: false, Message: String(sapMessage || error.message || `S/4 rejected the request (HTTP ${status})`) };
             }
             throw error;
         }
         const header = resultOf(response);
+        if (String(header.Status || '').trim().toUpperCase() !== 'SUCCESS') console.error('[s4-posting] SAP returned', JSON.stringify(header).slice(0, 2000));
         const status = String(header.Status || '').trim().toUpperCase();
         const document = header.MaterialDocument;
         const year = header.MaterialDocumentYear;
@@ -291,9 +593,15 @@ class RemoteS4MaterialApi {
         const config = cfg();
         const path = String(config.goodsIssueCaseLookupPath || '').trim();
         const field = String(config.goodsIssueCaseLookupField || '').trim();
-        if (!caseId) throw new NotConfiguredError('RIS Case ID is required to look up a possibly posted S/4 material document');
-        if (!path || !field) throw new NotConfiguredError('S/4 material-document result lookup is not configured; confirm SAP before retrying');
-        if (!path.startsWith('/') || !validFieldName(field)) throw new NotConfiguredError('S/4 material-document result lookup path or field is invalid');
+        if (!caseId) {
+            throw new NotConfiguredError('RIS Case ID is required to look up a possibly posted S/4 material document');
+        }
+        if (!path || !field) {
+            throw new NotConfiguredError('S/4 material-document result lookup is not configured; confirm SAP before retrying');
+        }
+        if (!path.startsWith('/') || !validFieldName(field)) {
+            throw new NotConfiguredError('S/4 material-document result lookup path or field is invalid');
+        }
         const filter = `${field} eq '${escapeOData(caseId)}'`;
         const separator = path.includes('?') ? '&' : '?';
         const select = ['MaterialDocumentYear', 'MaterialDocument', 'MaterialDocumentItem', 'Material', 'Plant',
@@ -326,19 +634,135 @@ class RemoteS4MaterialApi {
         };
     }
 
-    async findDocumentItems(document, year) {
+    async findDocumentItems(document, year, scenario) {
         const config = cfg();
         const path = String(config.goodsIssueCaseLookupPath || '').trim();
         const field = String(config.goodsIssueCaseLookupField || '').trim();
-        if (!path || !path.startsWith('/') || path === '/' || !validFieldName(field))
+        if (!path || !path.startsWith('/') || path === '/' || (scenario !== 'NursingShared' && !validFieldName(field))) {
             throw new NotConfiguredError('S/4 material-document result lookup is not configured');
+        }
         const filter = `MaterialDocument eq '${escapeOData(document)}' and MaterialDocumentYear eq '${escapeOData(year)}'`;
-        const select = ['MaterialDocumentYear', 'MaterialDocument', 'MaterialDocumentItem', 'Material', 'Plant',
-            'StorageLocation', 'Batch', 'GoodsMovementType', 'QuantityInBaseUnit', 'GoodsMovementIsCancelled', field].join(',');
+        const fields = ['MaterialDocumentYear', 'MaterialDocument', 'MaterialDocumentItem', 'Material', 'Plant',
+            'StorageLocation', 'Batch', 'GoodsMovementType', 'QuantityInBaseUnit', 'GoodsMovementIsCancelled'];
+        if (scenario !== 'NursingShared') fields.push(field);
+        const select = fields.join(',');
         const rows = await remoteRows(SERVICES.document,
             `${path}?$filter=${encodeURIComponent(filter)}&$select=${encodeURIComponent(select)}&$format=json`);
         return rows.filter(row => !bool(row.GoodsMovementIsCancelled))
             .sort((left, right) => Number(left.MaterialDocumentItem || 0) - Number(right.MaterialDocumentItem || 0));
+    }
+
+    async listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType }) {
+        const config = cfg();
+        const itemPath = String(config.materialDocumentItemsPath || '/A_MaterialDocumentItem').trim();
+        const headerPath = String(config.materialDocumentHeaderPath || config.goodsReceiptHeaderPath || '/A_MaterialDocumentHeader').trim();
+        if (!itemPath.startsWith('/') || itemPath === '/') {
+            throw new NotConfiguredError('S/4 material-document item path is not configured');
+        }
+        if (!headerPath.startsWith('/') || headerPath === '/') {
+            throw new NotConfiguredError('S/4 material-document header path is not configured');
+        }
+
+        // PostingDate is a header field in API_MATERIAL_DOCUMENT_SRV; the item
+        // entity has no PostingDate property. First find headers in the selected
+        // date range, then fetch their item rows and join the posting date here.
+        const headerFilter = [
+            `PostingDate ge datetime'${fromDate}T00:00:00'`,
+            `PostingDate le datetime'${toDate}T23:59:59'`
+        ].join(' and ');
+        const headerFields = [
+            'MaterialDocumentYear', 'MaterialDocument', 'PostingDate', 'DocumentDate',
+            'CreationDate', 'CreatedByUser', 'MaterialDocumentHeaderText'
+        ].join(',');
+        const api = await cds.connect.to(SERVICES.document);
+        const headers = await remoteRowsPaged(api, headerPath, {
+            filter: headerFilter,
+            select: headerFields,
+            orderBy: 'PostingDate desc,MaterialDocumentYear desc,MaterialDocument desc'
+        });
+        const headerByDocument = new Map();
+        for (const header of headers) {
+            const year = String(header.MaterialDocumentYear || '');
+            const document = String(header.MaterialDocument || '');
+            if (year && document) headerByDocument.set(`${year}|${document}`, {
+                PostingDate: dateOnly(header.PostingDate) || null,
+                DocumentDate: dateOnly(header.DocumentDate) || null,
+                CreationDate: dateOnly(header.CreationDate) || null,
+                CreatedByUser: String(header.CreatedByUser || ''),
+                MaterialDocumentHeaderText: String(header.MaterialDocumentHeaderText || '')
+            });
+        }
+        const documentKeys = [...headerByDocument.keys()];
+        if (!documentKeys.length) return [];
+
+        const itemFilters = [];
+        if (String(plant || '').trim()) itemFilters.push(`Plant eq '${escapeOData(plant)}'`);
+        if (String(material || '').trim()) itemFilters.push(`Material eq '${escapeOData(material)}'`);
+        if (String(movementType || '').trim()) itemFilters.push(`GoodsMovementType eq '${escapeOData(movementType)}'`);
+        const caseIdField = String(config.goodsIssueCaseLookupField || '').trim();
+        const itemFields = [
+            'MaterialDocumentYear', 'MaterialDocument', 'MaterialDocumentItem',
+            'Material', 'Plant', 'StorageLocation', 'GoodsMovementType', 'Batch',
+            'QuantityInBaseUnit', 'EntryUnit', 'CostCenter', 'ProfitCenter', 'GoodsMovementIsCancelled'
+        ];
+        if (validFieldName(caseIdField)) itemFields.push(caseIdField);
+        const fields = itemFields.join(',');
+        const allRows = [];
+        const documentChunkSize = 25;
+        for (let offset = 0; offset < documentKeys.length; offset += documentChunkSize) {
+            const keys = documentKeys.slice(offset, offset + documentChunkSize);
+            const documentFilter = keys.map(key => {
+                const [year, document] = key.split('|');
+                return `(MaterialDocumentYear eq '${escapeOData(year)}' and MaterialDocument eq '${escapeOData(document)}')`;
+            }).join(' or ');
+            const filter = [`(${documentFilter})`, ...itemFilters].join(' and ');
+            const rows = await remoteRowsPaged(api, itemPath, {
+                filter,
+                select: fields,
+                orderBy: 'MaterialDocumentYear desc,MaterialDocument desc,MaterialDocumentItem'
+            });
+            allRows.push(...rows);
+        }
+
+        const materialIds = [...new Set(allRows.map(row => String(row.Material || '').trim()).filter(Boolean))];
+        let productByMaterial = new Map();
+        try {
+            const products = await productCatalogApi.getProductDetailsByIds(materialIds);
+            productByMaterial = new Map(products.map(product => [product.Material, product]));
+        } catch (error) {
+            // Product text/type enriches the report, but a catalog read failure
+            // must not hide material-document data that S/4 returned successfully.
+            log.warn('Could not enrich S/4 material-document rows with product descriptions', error.message || error);
+        }
+
+        return allRows.map(row => {
+            const key = `${String(row.MaterialDocumentYear || '')}|${String(row.MaterialDocument || '')}`;
+            const header = headerByDocument.get(key) || {};
+            const product = productByMaterial.get(String(row.Material || '')) || {};
+            return {
+                MaterialDocumentYear: String(row.MaterialDocumentYear || ''),
+                MaterialDocument: String(row.MaterialDocument || ''),
+                MaterialDocumentItem: String(row.MaterialDocumentItem || ''),
+                PostingDate: header.PostingDate || null,
+                DocumentDate: header.DocumentDate || null,
+                CreationDate: header.CreationDate || null,
+                CreatedByUser: header.CreatedByUser || '',
+                MaterialDocumentHeaderText: header.MaterialDocumentHeaderText || '',
+                Material: String(row.Material || ''),
+                MaterialDescription: product.MaterialDescription || '',
+                ProductType: product.ProductType || '',
+                CaseId: validFieldName(caseIdField) ? String(row[caseIdField] || '') : '',
+                Plant: String(row.Plant || ''),
+                StorageLocation: String(row.StorageLocation || ''),
+                GoodsMovementType: String(row.GoodsMovementType || ''),
+                Batch: String(row.Batch || ''),
+                QuantityInBaseUnit: String(row.QuantityInBaseUnit ?? ''),
+                EntryUnit: String(row.EntryUnit || product.BaseUnit || ''),
+                CostCenter: String(row.CostCenter || ''),
+                ProfitCenter: String(row.ProfitCenter || ''),
+                GoodsMovementIsCancelled: bool(row.GoodsMovementIsCancelled)
+            };
+        });
     }
 
     async findResultByCaseId(_key, _scenario, caseId) {
@@ -360,8 +784,14 @@ class RemoteS4MaterialApi {
 }
 
 class MockS4MaterialApi {
-    constructor() { this.byKey = new Map(); this.seq = 4900000000; this.year = String(new Date().getFullYear()); }
+    constructor() {
+        this.byKey = new Map();
+        this.seq = 4900000000;
+        this.year = String(new Date().getFullYear());
+    }
+
     _stock() { return cds.entities('aaml.mc').BatchStockSnapshot; }
+
     async getBatchStock({ material, plant, storageLocation, batch, serviceDate }) {
         const row = await SELECT.one.from(this._stock()).where({ Material: material, Plant: plant, StorageLocation: storageLocation, Batch: batch });
         if (!row) return null;
@@ -369,6 +799,7 @@ class MockS4MaterialApi {
         return flags.eligible && Number(row.InventoryStockType || '01') === 1 && !String(row.InventorySpecialStockType || '').trim()
             ? { ...row, ShelfLifeExpirationDate: dateOnly(row.ShelfLifeExpirationDate) || null } : null;
     }
+
     async listBatchStock({ material, plant, storageLocation, serviceDate }) {
         const rows = await SELECT.from(this._stock()).where({ Material: material, Plant: plant, StorageLocation: storageLocation });
         return rows.filter(row => {
@@ -377,31 +808,44 @@ class MockS4MaterialApi {
                 && !String(row.InventorySpecialStockType || '').trim() && Number(row.UnrestrictedQty) > 0 && row.Batch;
         }).map(row => ({ ...row, ShelfLifeExpirationDate: dateOnly(row.ShelfLifeExpirationDate) || null }));
     }
+
     async getMaterialStock({ material, plant, storageLocation }) {
         const rows = await SELECT.from(this._stock()).where({ Material: material, Plant: plant, StorageLocation: storageLocation });
         return rows.filter(row => Number(row.InventoryStockType || '01') === 1 && !String(row.InventorySpecialStockType || '').trim())
             .reduce((sum, row) => sum + Number(row.UnrestrictedQty || 0), 0);
     }
+
     async findResultByCaseId(key) { return this.byKey.get(key) || null; }
+
     async postMaterialDocument(payload) {
         const existing = this.byKey.get(payload.IdempotencyKey);
         if (existing) return existing;
-        if (!payload.Items?.length || payload.Items.some(item => !(Number(item.Quantity) > 0)))
+        if (!payload.Items?.length || payload.Items.some(item => !(Number(item.Quantity) > 0))) {
             return { success: false, Message: 'Mock posting: every material document item must have a positive quantity' };
+        }
         const result = {
             success: true,
             MaterialDocument: String(++this.seq),
             MaterialDocumentYear: this.year,
-            Items: payload.Items.map(item => ({ MaterialDocumentLine: item.MaterialDocumentLine, MaterialDocumentItem: String(item.MaterialDocumentLine).padStart(6, '0') })),
+            Items: payload.Items.map(item => ({
+                MaterialDocumentLine: item.MaterialDocumentLine,
+                MaterialDocumentItem: String(item.MaterialDocumentLine).padStart(6, '0')
+            })),
             Message: 'Mock posting successful'
         };
         this.byKey.set(payload.IdempotencyKey, result);
         return result;
     }
+
     async reverseMaterialDocument(payload) {
         const key = payload.IdempotencyKey;
         if (this.byKey.has(key)) return this.byKey.get(key);
-        const result = { success: true, MaterialDocument: String(++this.seq), MaterialDocumentYear: this.year, Message: 'Mock reversal successful' };
+        const result = {
+            success: true,
+            MaterialDocument: String(++this.seq),
+            MaterialDocumentYear: this.year,
+            Message: 'Mock reversal successful'
+        };
         this.byKey.set(key, result);
         return result;
     }
@@ -419,17 +863,55 @@ class ConfiguredS4MaterialApi {
     getBatchStock(args) { return this._reader().getBatchStock(args); }
     listBatchStock(args) { return this._reader().listBatchStock(args); }
     getMaterialStock(args) { return this._reader().getMaterialStock(args); }
+    getRemoteMaterialStock(args) { return this.remote.getMaterialStock(args); }
+
+    getHospitalModalityCostCenters(hospital, modality) {
+        return this.remote.getHospitalModalityCostCenters(hospital, modality);
+    }
+
+    listHospitalModalityOptions() {
+        return this.remote.listHospitalModalityOptions();
+    }
+
+    /** Exactly one confirmed S/4 cost center per Hospital + Modality; throws a readable Error otherwise. */
+    async resolveCostCenter(hospital, modality) {
+        const rows = await this.remote.getHospitalModalityCostCenters(hospital, modality);
+        const unique = field => [...new Set(rows.map(row => String(row[field] || '').trim()).filter(Boolean))];
+        const centers = unique('CostCenter');
+        if (centers.length !== 1) {
+            throw new Error(centers.length
+                ? `S/4 returned ${centers.length} cost centers for ${hospital}/${modality}; one confirmed cost center is required`
+                : `S/4 returned no cost center for ${hospital || '(blank)'}/${modality || '(blank)'}`);
+        }
+        const profitCenters = unique('ProfitCenter');
+        return { CostCenter: centers[0], ProfitCenter: profitCenters.length === 1 ? profitCenters[0] : '' };
+    }
+
     findResultByCaseId(key, scenario, caseId) {
         return this._writer(scenario).findResultByCaseId(key, scenario, caseId);
     }
+
     findDocumentItems(document, year, scenario) {
         const writer = this._writer(scenario);
-        return writer.findDocumentItems ? writer.findDocumentItems(document, year) : Promise.resolve([]);
+        return writer.findDocumentItems ? writer.findDocumentItems(document, year, scenario) : Promise.resolve([]);
     }
-    postMaterialDocument(payload) { return this._writer(payload.PostingScenario).postMaterialDocument(payload); }
-    reverseMaterialDocument(payload) { return this._writer(payload.PostingScenario).reverseMaterialDocument(payload); }
+
+    listMaterialDocumentItems(args) {
+        // This endpoint intentionally bypasses the mock/read profile: the caller
+        // explicitly requested live S/4 material-document data.
+        return this.remote.listMaterialDocumentItems(args);
+    }
+
+    postMaterialDocument(payload) {
+        return this._writer(payload.PostingScenario).postMaterialDocument(payload);
+    }
+
+    reverseMaterialDocument(payload) {
+        return this._writer(payload.PostingScenario).reverseMaterialDocument(payload);
+    }
 }
 
 let instance;
 const getS4Api = () => instance || (instance = new ConfiguredS4MaterialApi());
+
 module.exports = { getS4Api, NotConfiguredError, getRemotePostingConfigIssues };

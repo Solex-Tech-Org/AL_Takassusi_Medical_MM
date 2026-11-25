@@ -16,10 +16,10 @@ const E = () => cds.entities('aaml.mc');
 const cfg = () => cds.env.aaml || {};
 const OPEN = ['Received', 'Ready', 'Blocked', 'NeedsCorrection', 'Error'];
 // An uncertain remote POST must stay out of recalculation and reposting until
-// SAP has been checked. Match the older warning text too, so existing blocked
-// rows created before this guard remain protected after deployment.
+// SAP has been checked. Include prior daily-post warning variants so those
+// blocked rows remain protected after deployment.
 const isUnconfirmedPost = row => ['Blocked', 'Error'].includes(row?.Status)
-    && /(?:SAP posting result could not be confirmed|Do not retry until the document is checked in SAP|No material document was found for this Case ID after an uncertain POST)/i.test(row.ErrorMessage || '');
+    && /(?:SAP posting result (?:could not be confirmed|is uncertain)|uncertain POST|Do not retry until .*SAP|verify .*SAP before retrying)/i.test(row.ErrorMessage || '');
 const fromCodeFields = row => row && ({ ...row, Hospital: row.Hospital_Code ?? row.Hospital, Modality: row.Modality_Code ?? row.Modality });
 const reject = (req, status, message) => {
     if (req) return req.reject(status, message);
@@ -34,6 +34,9 @@ const toCodeFields = row => {
 const result = (row, message) => ({ ID: row.ID, CaseId: row.CaseId, Status: row.Status, Message: message ?? row.ErrorMessage,
     SAPMaterialDocument: row.SAPMaterialDocument, SAPMaterialDocumentYear: row.SAPMaterialDocumentYear, SAPMaterialDocumentItem: row.SAPMaterialDocumentItem });
 const serviceDateKey = value => value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10);
+const isNuclearCase = row => row?.PostingScenario === 'NuclearConsumption'
+    || ['NuclearLiquid', 'NuclearPowder'].includes(row?.MaterialClass);
+const primaryScenarioFor = row => isNuclearCase(row) ? 'NuclearConsumption' : 'Normal';
 const isIsoServiceDate = value => {
     const date = String(value || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
@@ -389,21 +392,33 @@ async function postSelected(ids) {
         ? await SELECT.from(ConsumptionRequests).where({ ID: { in: requestedIds } }) : [];
     const rowsById = new Map(selectedRows.map(row => [row.ID, fromCodeFields(row)]));
     const resultById = new Map();
-    const byDate = new Map();
-    const alreadyPostedDates = new Set();
+    // NM primary postings are grouped by service date + SAP material so waste
+    // cannot be separated from only part of that material's daily consumption.
+    // Normal rows are intentionally posted from the user's selection only.
+    const byDailyGroup = new Map();
+    const alreadyPostedNuclearDates = new Set();
 
     for (const id of requestedIds) {
         const row = rowsById.get(id);
         if (!row) { resultById.set(id, { ID: id, Status: 'NotFound', Message: 'Row not found' }); continue; }
         if (row.Status === 'Posted' || row.SAPMaterialDocument) {
             resultById.set(id, result(row, 'Already posted - existing SAP result returned'));
-            if (row.ServiceDate) alreadyPostedDates.add(serviceDateKey(row.ServiceDate));
+            if (row.ServiceDate && isNuclearCase(row)) alreadyPostedNuclearDates.add(serviceDateKey(row.ServiceDate));
             continue;
         }
         if (!row.ServiceDate) { resultById.set(id, result({ ...row, Status: 'Blocked' }, 'Service Date is required for daily posting')); continue; }
         const date = serviceDateKey(row.ServiceDate);
-        if (!byDate.has(date)) byDate.set(date, []);
-        byDate.get(date).push(row);
+        const scenario = primaryScenarioFor(row);
+        if (scenario === 'NuclearConsumption' && !String(row.Material || '').trim()) {
+            resultById.set(id, result({ ...row, Status: 'Blocked' }, 'Resolve the SAP material before posting the NM cases for this day.'));
+            continue;
+        }
+        const material = scenario === 'NuclearConsumption' ? String(row.Material).trim() : null;
+        const key = scenario === 'NuclearConsumption'
+            ? `${date}|${scenario}|${material}`
+            : `${date}|${scenario}`;
+        if (!byDailyGroup.has(key)) byDailyGroup.set(key, { serviceDate: date, scenario, material, rows: [] });
+        byDailyGroup.get(key).rows.push(row);
     }
 
     const markGroup = async (rows, status, message, outcome) => {
@@ -416,26 +431,34 @@ async function postSelected(ids) {
         }
     };
 
-    for (const [serviceDate, initiallySelected] of byDate) {
+    for (const { serviceDate, scenario, material, rows: initiallySelected } of byDailyGroup.values()) {
         const allDateRows = await SELECT.from(ConsumptionRequests).where({ ServiceDate: serviceDate });
-        const activeDateRows = allDateRows.filter(row => !['Excluded', 'Reversed'].includes(row.Status));
-        const postedRows = activeDateRows.filter(row => row.Status === 'Posted' || row.SAPMaterialDocument);
-        if (postedRows.length) {
+        const activeGroupRows = allDateRows.filter(row => !['Excluded', 'Reversed'].includes(row.Status)
+            && primaryScenarioFor(row) === scenario
+            && (scenario !== 'NuclearConsumption' || String(row.Material || '').trim() === material));
+        const groupLabel = scenario === 'NuclearConsumption' ? 'NM' : 'Normal';
+        const postedRows = scenario === 'NuclearConsumption'
+            ? activeGroupRows.filter(row => row.Status === 'Posted' || row.SAPMaterialDocument)
+            : [];
+        if (postedRows.length && postedRows.length < activeGroupRows.length) {
             await markGroup(initiallySelected, 'Blocked',
-                `A primary material document already exists for ${serviceDate}. The remaining cases cannot be posted as a second daily document.`, 'BusinessError');
+                `Some ${groupLabel} cases for material ${material} on ${serviceDate} are already posted. Do not post a second partial document; reconcile the existing SAP document first.`, 'BusinessError');
             continue;
         }
 
         const selectedIds = new Set(initiallySelected.map(row => row.ID));
-        const missing = activeDateRows.filter(row => !selectedIds.has(row.ID));
+        const missing = scenario === 'NuclearConsumption'
+            ? activeGroupRows.filter(row => !selectedIds.has(row.ID))
+            : [];
         if (missing.length) {
-            const message = `Select all ${activeDateRows.length} active cases for ${serviceDate} to create one primary material document for the day.`;
+            const message = `Select all ${activeGroupRows.length} active NM cases for material ${material} on ${serviceDate} together so the daily waste is calculated from the complete material consumption.`;
             for (const row of initiallySelected) resultById.set(row.ID, result({ ...row, Status: 'Blocked' }, message));
             continue;
         }
 
-        await calculateRows(activeDateRows.map(row => row.ID));
-        const dayRows = (await SELECT.from(ConsumptionRequests).where({ ID: { in: activeDateRows.map(row => row.ID) } }))
+        const rowsToPost = scenario === 'NuclearConsumption' ? activeGroupRows : initiallySelected;
+        await calculateRows(rowsToPost.map(row => row.ID));
+        const dayRows = (await SELECT.from(ConsumptionRequests).where({ ID: { in: rowsToPost.map(row => row.ID) } }))
             .map(row => fromCodeFields(row));
         if (dayRows.some(row => row.Status !== 'Ready')) {
             for (const row of dayRows) resultById.set(row.ID, result(row));
@@ -479,10 +502,10 @@ async function postSelected(ids) {
             planByRequest.set(row.ID, { row, planned, start, count: planned.length });
         }
 
-        const groupKey = payload.idempotencyKey(['CASE-DAY', serviceDate,
+        const groupKey = payload.idempotencyKey([`CASE-DAY-${scenario}`, serviceDate, material || '',
             ...dayRows.map(row => `${row.ID}:${row.PostingVersion || 1}:${row.IdempotencyKey || ''}`).sort()]);
-        const scenario = dayRows.some(row => row.PostingScenario === 'NuclearConsumption') ? 'NuclearConsumption' : 'Normal';
-        const body = payload.dailyPrimary(serviceDate, itemPayloads, groupKey, scenario);
+        const body = payload.dailyPrimary(serviceDate, itemPayloads, groupKey, scenario, material);
+        const dailyGroupKey = body.DailyGroupKey;
         let response;
         try {
             response = await s4.postMaterialDocument(body);
@@ -562,7 +585,7 @@ async function postSelected(ids) {
             const message = [response.Message || 'SAP material document created successfully', itemWarning].filter(Boolean).join('. ');
             await UPDATE(ConsumptionRequests, row.ID).with({ Status: 'Posted', ErrorMessage: itemWarning,
                 SAPMaterialDocument: response.MaterialDocument, SAPMaterialDocumentYear: response.MaterialDocumentYear,
-                SAPMaterialDocumentItem: firstItem, DailyGroupKey: serviceDate,
+                SAPMaterialDocumentItem: firstItem, DailyGroupKey: dailyGroupKey,
                 PrimaryDocumentReference: `${response.MaterialDocument}/${response.MaterialDocumentYear}/${firstItem || ''}`,
                 ...(plan.planned.some(line => line.allocation) ? { BatchDetails: batchDetails } : {}) });
             await INSERT.into(PostingLogs).entries({ Request_ID: row.ID, Scenario: row.PostingScenario,
@@ -587,11 +610,10 @@ async function postSelected(ids) {
         }
     }
 
-    for (const serviceDate of alreadyPostedDates) {
+    for (const serviceDate of alreadyPostedNuclearDates) {
         const allDateRows = await SELECT.from(ConsumptionRequests).where({ ServiceDate: serviceDate });
-        const activeDateRows = allDateRows.filter(row => !['Excluded', 'Reversed'].includes(row.Status));
-        if (!activeDateRows.length || activeDateRows.some(row => row.Status !== 'Posted' || !row.SAPMaterialDocument)
-            || !activeDateRows.some(row => ['NuclearLiquid', 'NuclearPowder'].includes(row.MaterialClass))) continue;
+        const activeNuclearRows = allDateRows.filter(row => !['Excluded', 'Reversed'].includes(row.Status) && isNuclearCase(row));
+        if (!activeNuclearRows.length || activeNuclearRows.some(row => row.Status !== 'Posted' || !row.SAPMaterialDocument)) continue;
         let wasteResult;
         try { wasteResult = await require('./daily-close').executeDailyClose(serviceDate); }
         catch (error) { wasteResult = { Status: 'Error', Message: error.message }; }
@@ -612,10 +634,14 @@ async function postSelected(ids) {
 }
 
 /** Backfill missing item numbers on already-posted cases from their exact SAP document. */
-async function refreshSapDocumentItems() {
+async function refreshSapDocumentItems({ dateFrom, dateTo } = {}) {
     const { ConsumptionRequests, BatchAllocations } = E();
     const s4 = getS4Api();
-    const posted = await SELECT.from(ConsumptionRequests).where({ Status: 'Posted' });
+    if (Boolean(dateFrom) !== Boolean(dateTo)) throw new Error('Both dateFrom and dateTo are required for a period item-number refresh');
+    const postedQuery = dateFrom && dateTo
+        ? SELECT.from(ConsumptionRequests).where({ Status: 'Posted', ServiceDate: { between: dateFrom, and: dateTo } })
+        : SELECT.from(ConsumptionRequests).where({ Status: 'Posted' });
+    const posted = await postedQuery;
     const candidates = [];
     for (const row of posted) {
         if (!row.SAPMaterialDocument || !row.SAPMaterialDocumentYear || !remotePostingEnabled(row.PostingScenario)) continue;

@@ -1,5 +1,9 @@
 sap.ui.define(["sap/ui/model/json/JSONModel"], function (JSONModel) {
     "use strict";
+    const localToday = () => {
+        const date = new Date();
+        return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+    };
     return {
         // شاشة سجل المعاملات (فلاتر Transaction ID / Date)
         createSessionsModel: () => new JSONModel({ canClear: false }),
@@ -11,8 +15,13 @@ sap.ui.define(["sap/ui/model/json/JSONModel"], function (JSONModel) {
             HospitalFilter: "", ModalityFilter: "", Hospitals: [], Modalities: []
         }),
         createSharedModel: () => new JSONModel({
-            PostingDate: new Date().toISOString().slice(0, 10), Hospital: "", Modality: "", CostCenter: "", Plant: "",
-            Hospitals: [], Modalities: [], Items: [], Suggestions: [], ClientRequestId: crypto.randomUUID(), busy: false
+            mode: "Overview", ID: "", TransactionNo: "", TransactionStatus: "", isExisting: false,
+            TransactionLocked: false, PostingDate: localToday(), Hospital: "", Modality: "",
+            CostCenter: "", ProfitCenter: "", Plant: "", StorageLocation: "",
+            Hospitals: [], Modalities: [], Assignments: [], Transactions: [], FilteredTransactions: [],
+            TransactionFilter: "", PostingDateFilter: "", canClearSharedFilters: false,
+            Items: [], Suggestions: [],
+            SelectedItemIDs: [], ErrorMessage: "", busy: false, ClientRequestId: crypto.randomUUID()
         })
     };
 });

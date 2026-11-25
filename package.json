@@ -1,4 +1,3 @@
-
 {
   "name": "AL_Takassusi_Medical_MM",
   "version": "1.0.0",
@@ -33,6 +32,13 @@
           "path": "/sap/opu/odata/sap/API_PRODUCT_SRV"
         }
       },
+      "AAML_ProductCatalogApi": {
+        "kind": "rest",
+        "csrf": false,
+        "credentials": {
+          "destination": "AAML_Public_Cloud"
+        }
+      },
       "AAML_BatchApi": {
         "kind": "odata-v2",
         "csrf": false,
@@ -64,13 +70,23 @@
           "destination": "AAML_Material_Posting"
         }
       },
-      "AAML_SlocMappingApi": {
-        "kind": "odata-v2",
+      "AAML_CostCenterLookupApi": {
+        "kind": "rest",
         "csrf": false,
         "credentials": {
-          "destination": "AAML_Public_Cloud",
+          "destination": "AAML_Material_Posting"
+        }
+      },
+      "AAML_SlocMappingApi": {
+        "kind": "rest",
+        "csrf": false,
+        "credentials": {
+          "destination": "AAML_Material_Posting",
           "path": "/"
         }
+      },
+      "[production]": {
+        "auth": "dummy"
       }
     },
     "aaml": {
@@ -82,17 +98,26 @@
         "destination": "AAML_Public_Cloud",
         "language": "EN"
       },
+      "productCatalogApi": {
+        "destination": "AAML_Public_Cloud",
+        "productPath": "/sap/opu/odata4/sap/api_product/srvd_a2x/sap/product/0002/Product"
+      },
       "s4": {
-        "mode": "mock",
-        "readMode": "mock",
-        "postingMode": "mock",
+        "mode": "remote",
+        "readMode": "remote",
+        "postingMode": "remote",
+        "sharedNursingPostingMode": "remote",
         "plant": "1100",
-        "slocMappingPath": "",
+        "slocMappingPath": "/sap/opu/odata4/sap/zsb_storlocsync_o4/srvd_a2x/sap/zsd_storlocsync/0001/StorageLocation",
+        "sharedNursingPostPath": "/A_MaterialDocumentHeader",
+        "materialDocumentHeaderPath": "/A_MaterialDocumentHeader",
+        "materialDocumentItemsPath": "/A_MaterialDocumentItem",
+        "costCenterLookupPath": "/sap/opu/odata4/sap/zsb_costcenterlookup_o4/srvd_a2x/sap/zsd_costcenterlookup/0001/CostCenterLookup",
         "slocMappingFields": {
           "plant": "Plant",
           "storageLocation": "StorageLocation",
-          "hospitalSearchTerm": "AddressSearchTerm1",
-          "modalitySearchTerm": "AddressSearchTerm2"
+          "hospital": "HospitalCode",
+          "modalities": "ModalityCodes"
         },
         "goodsIssuePostPath": "/sap/bc/http/sap/zmm_mse_post_api",
         "goodsReceiptItemsPath": "/A_MaterialDocumentItem",
@@ -110,23 +135,22 @@
     "[hybrid]": {
       "aaml": {
         "s4": {
-          "mode": "mock",
+          "mode": "remote",
           "readMode": "remote",
-          "postingMode": "mock",
-          "casePostingMode": "remote"
+          "postingMode": "remote",
+          "casePostingMode": "remote",
+          "sharedNursingPostingMode": "remote"
         }
       }
     },
     "[production]": {
-      "requires": {
-        "auth": "dummy"
-      },
       "aaml": {
         "s4": {
-          "mode": "mock",
+          "mode": "remote",
           "readMode": "remote",
-          "postingMode": "mock",
-          "casePostingMode": "remote"
+          "postingMode": "remote",
+          "casePostingMode": "remote",
+          "sharedNursingPostingMode": "remote"
         }
       }
     }

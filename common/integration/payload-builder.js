@@ -29,16 +29,25 @@ function casePrimary(row, lines, mv) {
     };
 }
 
-/** One primary consumption document containing every selected case line for a service day. */
-function dailyPrimary(serviceDate, items, key, scenario = 'NuclearConsumption') {
+/**
+ * Build a primary consumption document. NM uses a material-specific daily
+ * group; Normal uses the selected-case request group so later Normal cases
+ * on that date can be posted independently.
+ */
+function dailyPrimary(serviceDate, items, key, scenario = 'NuclearConsumption', material = '') {
+    const nuclear = scenario === 'NuclearConsumption';
+    const group = nuclear ? 'NM' : 'NORMAL';
+    const scope = nuclear ? String(material || '') : String(key || '');
+    const scopeHash = crypto.createHash('sha256').update(scope).digest('hex').slice(0, 10);
+    const dailyGroupKey = `${serviceDate}-${group}-${scopeHash}`;
     return {
         ...baseHeader({
-            text: `${scenario === 'NuclearConsumption' ? 'AAML NM Consumption' : 'AAML Consumption'} ${serviceDate}`,
-            externalId: `AAML-CONSUMPTION-${serviceDate}`, key,
-            correlationId: serviceDate, scenario, category: scenario === 'NuclearConsumption' ? 'NMConsumption' : undefined,
+            text: `${nuclear ? 'AAML NM Consumption' : 'AAML Normal Consumption'} ${serviceDate}`,
+            externalId: `AAML-CONSUMPTION-${group}-${serviceDate}-${scopeHash}`, key,
+            correlationId: dailyGroupKey, scenario, category: scenario === 'NuclearConsumption' ? 'NMConsumption' : undefined,
             postingDate: serviceDate, documentDate: serviceDate, serviceDate, goodsMovementCode: '03'
         }),
-        DailyGroupKey: serviceDate,
+        DailyGroupKey: dailyGroupKey,
         Items: items.map((item, i) => ({ MaterialDocumentLine: (i + 1) * 10, ...item }))
     };
 }
@@ -63,13 +72,16 @@ function wastePosting(close, allocs, mv, key, postingDate) {
 function shared(h, items, mv, key) {
     return {
         ...baseHeader({
-            text: `AAML Nursing ${h.Hospital}/${h.Modality}`, externalId: h.ExternalDocumentId, key, correlationId: h.CorrelationId,
+            // Keep the Shared Nursing header searchable if the POST response
+            // is lost; the Standard API flow has no client idempotency lookup.
+            text: `AAML SN ${h.Hospital}/${h.Modality}-${String(h.ID || '').slice(0, 6)}`, externalId: h.ExternalDocumentId, key, correlationId: h.CorrelationId,
             scenario: 'NursingShared', postingDate: h.PostingDate, documentDate: h.PostingDate, serviceDate: h.PostingDate, goodsMovementCode: mv.GoodsMovementCode
         }),
         Hospital: h.Hospital, Modality: h.Modality,
         Items: items.map((it, i) => ({
             MaterialDocumentLine: i + 1, GoodsMovementType: mv.GoodsMovementType, Material: it.Material,
-            Plant: h.Plant, StorageLocation: h.StorageLocation, Quantity: it.Quantity, EntryUnit: it.BUOM
+            Plant: h.Plant, StorageLocation: h.StorageLocation, Quantity: it.Quantity, EntryUnit: it.BUOM,
+            CostCenter: h.CostCenter
         }))
     };
 }

@@ -16,6 +16,26 @@ Authorization: {{auth}}
 GET {{host}}/HospitalModalityMappings?$orderby=Hospital,Modality
 Authorization: {{auth}}
 
+
+### Shared Nursing: list Hospital/Modality assignments from S/4
+GET {{host}}/NursingAssignments?$select=Hospital,Modality,Plant,StorageLocation&$orderby=Hospital,Modality
+Authorization: {{auth}}
+
+
+### Shared Nursing: assignment list via function import (alternate read path)
+GET {{host}}/listNursingAssignments()
+Authorization: {{auth}}
+
+
+### Shared Nursing: resolve Hospital/Modality to Plant, Storage Location, and account assignments
+GET {{host}}/deriveSharedAssignment(hospital='S001',modality='Z06')
+Authorization: {{auth}}
+
+
+### Shared Nursing: check material availability at the mapped S/4 storage location
+GET {{host}}/searchNursingMaterials(term='8000000010',hospital='S001',modality='Z06')
+Authorization: {{auth}}
+
 # To add an active pair, use the confirmed SAP values from the responsible team:
 # POST {{host}}/HospitalModalityMappings
 # Content-Type: application/json
@@ -353,19 +373,3 @@ Authorization: {{auth}}
 ### Recalculate CS-0001 — inspect Case 2023 in all statuses if the after assertion fails
 GET {{host}}/ConsumptionTechnical?$filter=CaseId%20eq%20'2023'&$select=ID,CaseId,ServiceDate,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear
 Authorization: {{auth}}
-
-###
-GET {{host}}/ConsumptionTechnical?$filter=CaseId%20eq%20'2019'&$select=CaseId,Status,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem
-
-
-###
-### Post Case 2019 — mock material document
-POST {{host}}/postSelected
-Content-Type: application/json
-Authorization: {{auth}}
-
-{
-  "ids": [
-    "30000000-0000-0000-0000-000000000011"
-  ]
-}
