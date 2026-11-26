@@ -4,32 +4,26 @@
   xmlns="sap.m"
   xmlns:core="sap.ui.core"
   displayBlock="true">
-
   <Page
     showHeader="false"
     enableScrolling="true"
     class="app-page"
     busy="{view>/busy}">
-
     <content>
       <VBox class="app-pad sapUiSizeCompact">
-
         <HBox
           justifyContent="SpaceBetween"
           alignItems="Start"
           class="aamlPageHeader">
-
           <VBox>
             <Title
               text="{i18n>caseTitle}"
               level="H2"
               class="aamlPageTitle"/>
-
             <Text
               text="{i18n>caseSubtitle}"
               class="aamlPageSubtitle"/>
           </VBox>
-
           <Button
             text="{i18n>back}"
             icon="sap-icon://nav-back"
@@ -37,42 +31,33 @@
             press=".onBack"
             class="aamlBtn aamlBtnGo"/>
         </HBox>
-
         <!-- Filters card -->
         <VBox class="aamlSection aamlSectionFirst">
-
           <Toolbar class="aamlTableToolbar">
             <Button
               icon="sap-icon://nav-back"
               type="Transparent"
               tooltip="{i18n>changePeriod}"
               press=".onBack"/>
-
             <core:Icon
               src="sap-icon://filter"
               class="aamlToolbarIcon"/>
-
             <Title
               text="{i18n>filters}"
               level="H3"/>
-
             <ToolbarSpacer/>
-
             <Text
               text="{view>/periodText}"
               class="aamlSelCount"/>
           </Toolbar>
-
           <HBox
             wrap="Wrap"
             alignItems="End"
             class="aamlFilterBar aamlFilter4">
-
             <VBox class="aamlFilterField">
               <Label
                 text="{i18n>filterHospital}"
                 labelFor="fHospital"/>
-
               <Select
                 id="fHospital"
                 selectedKey="{view>/HospitalFilter}"
@@ -83,12 +68,10 @@
                 <core:Item key="{view>key}" text="{view>text}"/>
               </Select>
             </VBox>
-
             <VBox class="aamlFilterField">
               <Label
                 text="{i18n>filterModality}"
                 labelFor="fModality"/>
-
               <Select
                 id="fModality"
                 selectedKey="{view>/ModalityFilter}"
@@ -99,12 +82,10 @@
                 <core:Item key="{view>key}" text="{view>text}"/>
               </Select>
             </VBox>
-
             <VBox class="aamlFilterField">
               <Label
                 text="{i18n>filterMaterial}"
                 labelFor="fMaterial"/>
-
               <Input
                 id="fMaterial"
                 width="100%"
@@ -112,43 +93,34 @@
                 submit=".onSearch"
                 liveChange=".onFilterInput"/>
             </VBox>
-
             <VBox class="aamlFilterField">
               <Label
                 text="{i18n>filterStatus}"
                 labelFor="fStatus"/>
-
               <Select
                 id="fStatus"
                 width="100%"
                 selectedKey=""
                 change=".onFilterInput">
-
                 <core:Item
                   key=""
                   text="{i18n>filterAll}"/>
-
                 <core:Item
                   key="Ready"
                   text="{i18n>statusReady}"/>
-
                 <core:Item
                   key="Posted"
                   text="{i18n>statusPosted}"/>
-
                 <core:Item
                   key="Blocked"
                   text="{i18n>statusBlocked}"/>
-
                 <core:Item
                   key="NeedsCorrection"
                   text="{i18n>statusNeedsCorrection}"/>
               </Select>
             </VBox>
-
             <VBox class="aamlFilterField aamlFilterActions">
               <Label text="&#160;"/>
-
               <HBox class="aamlFilterButtons">
                 <Button
                   text="{i18n>go}"
@@ -156,7 +128,6 @@
                   type="Emphasized"
                   press=".onSearch"
                   class="aamlBtn aamlBtnGo"/>
-
                 <Button
                   text="{i18n>clear}"
                   icon="sap-icon://clear-filter"
@@ -166,27 +137,20 @@
                   class="aamlBtn aamlBtnClear"/>
               </HBox>
             </VBox>
-
           </HBox>
         </VBox>
-
         <!-- Cases table card: Normal + Nuclear -->
         <VBox class="aamlSection">
-
           <!-- Toolbar ثابت: برّا الـ scroll الأفقي -->
           <Toolbar class="aamlTableToolbar">
-
             <core:Icon
               src="sap-icon://list"
               class="aamlToolbarIcon"/>
-
             <Title
               id="caseTableTitle"
               text="{i18n>caseListTitle}"
               level="H3"/>
-
             <ToolbarSpacer/>
-
             <Button
               text="{i18n>recalculate}"
               icon="sap-icon://synchronize"
@@ -194,20 +158,17 @@
               tooltip="{i18n>recalculate}"
               press=".onRecalculate"
               class="aamlBtnRecalculate"/>
-
             <Button
               icon="sap-icon://refresh"
               type="Transparent"
               tooltip="{i18n>refresh}"
               press=".onRefresh"/>
           </Toolbar>
-
           <ScrollContainer
             horizontal="true"
             vertical="false"
             width="100%"
             class="aamlTableScroll">
-
             <Table
               id="caseTable"
               class="aamlTable"
@@ -229,150 +190,107 @@
                   { path: 'CaseId' }
                 ]
               }">
-
               <columns>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colCase}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colDate}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colHospMod}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colMaterial}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colRisMaterial}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colClass}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colSapMaterialType}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colMci}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colCapacity}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colQtyPost}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colPlantSloc}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colBatch}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colExpiryDate}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colBatchRule}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colWaste}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colStatus}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colMessage}"/>
                 </Column>
-
               </columns>
-
               <items>
                 <ColumnListItem type="Active">
                   <cells>
-
                     <Text text="{CaseId}"/>
-
                     <Text text="{ServiceDate}"/>
-
                     <Text
                       text="{parts: [{path: 'Hospital'}, {path: 'Modality'}, {path: 'view>/Hospitals'}, {path: 'view>/Modalities'}], formatter: '.formatter.hospMod'}"/>
-
                     <ObjectIdentifier
                       title="{Material}"
                       text="{MaterialDescription}"/>
-
                     <Text text="{RISMaterialCode}"/>
-
                     <Text
                       text="{path: 'MaterialClass', formatter: '.formatter.classText'}"/>
-
                     <Text text="{SAPProductType}"/>
-
                     <Text
                       text="{path: 'ActualMci', formatter: '.formatter.num3'}"/>
-
                     <Text
                       text="{path: 'MaximumMciPerVial', formatter: '.formatter.capacity'}"/>
-
                     <Text
                       text="{parts: ['MaterialClass', 'Quantity', 'EntryUnit', 'ActualMci', 'MaximumMciPerVial', 'CalculatedVials', 'PostingQuantity', 'PostingUnit'], formatter: '.formatter.postingQty'}"/>
-
                     <Text
                       text="{parts: ['Plant', 'StorageLocation'], formatter: '.formatter.plantSloc'}"/>
-
                     <Text text="{BatchDetails}" wrapping="true"/>
-
                     <Text text="{BatchExpiryDetails}" wrapping="true"/>
-
                     <Text
                       text="{parts: ['MaterialClass', 'Batch'], formatter: '.formatter.batchRule'}"/>
-
                     <Text
                       text="{parts: ['MaterialClass', 'EstimatedWaste'], formatter: '.formatter.waste'}"/>
-
                     <ObjectStatus
                       class="aamlStatus"
                       text="{Status}"
                       state="{path: 'Status', formatter: '.formatter.caseStatusState'}"/>
-
                     <Text
                       class="aamlWrap aamlMsg"
                       text="{ErrorMessage}"/>
-
                   </cells>
                 </ColumnListItem>
               </items>
-
             </Table>
-
           </ScrollContainer>
-
           <!-- Footer: selection count + Post button -->
           <HBox
             justifyContent="SpaceBetween"
             alignItems="Center"
             class="aamlCardFooter aamlCardFooterSplit aamlFilterActions">
-
             <Text
               text="{view>/selectedText}"
               class="aamlSelCount"/>
-
             <Button
               text="{= ${view>/selectedCount} > 0 ? ${i18n>postSelected} + ' (' + ${view>/selectedCount} + ')' : ${i18n>postSelected} }"
               icon="sap-icon://accept"
@@ -380,10 +298,8 @@
               enabled="{= ${view>/selectedCount} > 0 }"
               press=".onPost"
               class="aamlBtn aamlBtnPost aamlBtnWide"/>
-
           </HBox>
         </VBox>
-
       </VBox>
     </content>
   </Page>

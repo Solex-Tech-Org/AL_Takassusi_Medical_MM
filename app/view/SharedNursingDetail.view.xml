@@ -4,7 +4,6 @@
   xmlns="sap.m"
   xmlns:core="sap.ui.core"
   displayBlock="true">
-
   <Page showHeader="false" enableScrolling="true" class="app-page aamlSharedPage" busy="{view>/busy}">
     <content>
       <VBox class="app-pad sapUiSizeCompact">
@@ -18,7 +17,6 @@
         </HBox>
         <MessageStrip class="sapUiSmallMarginBottom" text="{view>/ErrorMessage}" type="Error"
           showIcon="true" visible="{= !!${view>/ErrorMessage} }"/>
-
         <VBox class="aamlSection aamlSectionFirst">
           <Toolbar class="aamlTableToolbar">
             <core:Icon src="sap-icon://document-text" class="aamlToolbarIcon"/>
@@ -27,7 +25,6 @@
             <ObjectStatus text="{path: 'view>/TransactionStatus', formatter: '.formatter.sharedStatusText'}"
               state="{path: 'view>/TransactionStatus', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlStatus"/>
           </Toolbar>
-
           <VBox class="aamlSection">
             <Toolbar class="aamlTableToolbar">
               <core:Icon src="sap-icon://document-text" class="aamlToolbarIcon"/>
@@ -66,7 +63,6 @@
               </VBox>
             </HBox>
           </VBox>
-
           <VBox class="aamlSection">
             <Toolbar class="aamlTableToolbar">
               <core:Icon src="sap-icon://product" class="aamlToolbarIcon"/>
@@ -94,24 +90,47 @@
                   press=".onAddMaterial" class="aamlBtn aamlBtnGo aamlBtnWide"/>
               </VBox>
             </HBox>
-
             <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
               <Table id="sharedItemsTable" class="aamlTable aamlSharedItemsTable" width="100%" fixedLayout="true"
                 mode="MultiSelect" selectionChange=".onSelectionChange" items="{view>/Items}"
                 showSeparators="Inner" noDataText="{i18n>sharedEmpty}">
                 <columns>
-                  <Column width="4rem" hAlign="Center" visible="{= !${view>/TransactionLocked} }"><Text text="{i18n>colRemove}"/></Column>
-                  <Column width="9rem" hAlign="Center"><Text text="{i18n>colMaterial}"/></Column>
-                  <Column width="7rem" hAlign="Center"><Text text="{i18n>colProductType}"/></Column>
-                  <Column width="15rem" hAlign="Center"><Text text="{i18n>colDescription}"/></Column>
-                  <Column width="9rem" hAlign="Center"><Text text="{i18n>lblPlantSloc}"/></Column>
-                  <Column width="9rem" hAlign="Center"><Text text="{i18n>colCostCenter}"/></Column>
-                  <Column width="6rem" hAlign="Center"><Text text="{i18n>colBuom}"/></Column>
-                  <Column width="8rem" hAlign="Center"><Text text="{i18n>colAvailable}"/></Column>
-                  <Column width="9rem" hAlign="Center"><Text text="{i18n>colEnterQty}"/></Column>
-                  <Column width="13rem" hAlign="Center"><Text text="{i18n>filterSapDoc}"/></Column>
-                  <Column width="8rem" hAlign="Center"><Text text="{i18n>colStatus}"/></Column>
-                  <Column width="16rem" hAlign="Center"><Text text="{i18n>colMessage}"/></Column>
+                  <Column width="4rem" hAlign="Center" visible="{= !${view>/TransactionLocked} }">
+                    <Text text="{i18n>colRemove}"/>
+                  </Column>
+                  <Column width="9rem" hAlign="Center">
+                    <Text text="{i18n>colMaterial}"/>
+                  </Column>
+                  <Column width="7rem" hAlign="Center">
+                    <Text text="{i18n>colProductType}"/>
+                  </Column>
+                  <Column width="15rem" hAlign="Center">
+                    <Text text="{i18n>colDescription}"/>
+                  </Column>
+                  <Column width="9rem" hAlign="Center">
+                    <Text text="{i18n>lblPlantSloc}"/>
+                  </Column>
+                  <Column width="9rem" hAlign="Center">
+                    <Text text="{i18n>colCostCenter}"/>
+                  </Column>
+                  <Column width="6rem" hAlign="Center">
+                    <Text text="{i18n>colBuom}"/>
+                  </Column>
+                  <Column width="8rem" hAlign="Center">
+                    <Text text="{i18n>colAvailable}"/>
+                  </Column>
+                  <Column width="9rem" hAlign="Center">
+                    <Text text="{i18n>colEnterQty}"/>
+                  </Column>
+                  <Column width="13rem" hAlign="Center">
+                    <Text text="{i18n>filterSapDoc}"/>
+                  </Column>
+                  <Column width="8rem" hAlign="Center">
+                    <Text text="{i18n>colStatus}"/>
+                  </Column>
+                  <Column width="16rem" hAlign="Center">
+                    <Text text="{i18n>colMessage}"/>
+                  </Column>
                 </columns>
                 <items>
                   <ColumnListItem type="Inactive">
@@ -147,7 +166,6 @@
                 </items>
               </Table>
             </ScrollContainer>
-
             <HBox justifyContent="End" class="aamlCardFooter aamlFilterActions">
               <Button text="{i18n>sharedSaveTransaction}" icon="sap-icon://save" type="Emphasized"
                 press=".onSaveTransaction" class="aamlBtn aamlBtnGo aamlBtnWide aamlBtnSave" enabled="{= !${view>/TransactionLocked} }"/>

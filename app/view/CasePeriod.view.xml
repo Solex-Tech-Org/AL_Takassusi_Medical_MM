@@ -15,7 +15,6 @@
           </VBox>
           <Button text="{i18n>back}" icon="sap-icon://nav-back" type="Emphasized" press=".onBack" class="aamlBtn aamlBtnGo"/>
         </HBox>
-
         <!-- ============ Consumption period: From / To + Get Consumption + Clear ============ -->
         <VBox class="aamlSection aamlSectionFirst">
           <Toolbar class="aamlTableToolbar">

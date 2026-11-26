@@ -4,7 +4,6 @@
   xmlns="sap.m"
   xmlns:core="sap.ui.core"
   displayBlock="true">
-
   <Page showHeader="false" enableScrolling="true" class="app-page aamlSharedPage" busy="{view>/busy}">
     <content>
       <VBox class="app-pad sapUiSizeCompact">
@@ -12,7 +11,6 @@
         <Text text="{i18n>sharedSubtitle}" class="aamlPageSubtitle"/>
         <MessageStrip class="sapUiSmallMarginBottom" text="{view>/ErrorMessage}" type="Error"
           showIcon="true" visible="{= !!${view>/ErrorMessage} }"/>
-
         <VBox class="aamlSection aamlSectionFirst">
           <HBox alignItems="End" class="aamlFilterBar aamlCreateBar">
             <VBox class="aamlFilterField aamlFilterActions">
@@ -24,7 +22,6 @@
             </VBox>
           </HBox>
         </VBox>
-
         <VBox class="aamlSection">
           <Toolbar class="aamlTableToolbar">
             <core:Icon src="sap-icon://filter" class="aamlToolbarIcon"/>
@@ -55,7 +52,6 @@
             </VBox>
           </HBox>
         </VBox>
-
         <VBox class="aamlSection">
           <Toolbar class="aamlTableToolbar">
             <core:Icon src="sap-icon://history" class="aamlToolbarIcon"/>
@@ -68,16 +64,36 @@
             <Table id="sharedTransactionsTable" class="aamlTable aamlSharedTransactionsTable" width="100%" fixedLayout="true"
               items="{view>/FilteredTransactions}" showSeparators="Inner" noDataText="{i18n>sharedNoTransactions}">
               <columns>
-                <Column width="10rem" hAlign="Center"><Text text="{i18n>sharedTransactionNo}"/></Column>
-                <Column width="9rem" hAlign="Center"><Text text="{i18n>postingDate}"/></Column>
-                <Column width="7rem" hAlign="Center"><Text text="{i18n>filterHospital}"/></Column>
-                <Column width="7rem" hAlign="Center"><Text text="{i18n>filterModality}"/></Column>
-                <Column width="9rem" hAlign="Center"><Text text="{i18n>lblPlantSloc}"/></Column>
-                <Column width="8rem" hAlign="Center"><Text text="{i18n>colItemCount}"/></Column>
-                <Column width="15rem" hAlign="Center"><Text text="{i18n>filterSapDoc}"/></Column>
-                <Column width="8rem" hAlign="Center"><Text text="{i18n>colStatus}"/></Column>
-                <Column width="8rem" hAlign="Center"><Text text="{i18n>sharedTransactionOpen}"/></Column>
-                <Column width="8rem" hAlign="Center"><Text text="{i18n>sharedDeleteColumn}"/></Column>
+                <Column width="10rem" hAlign="Center">
+                  <Text text="{i18n>sharedTransactionNo}"/>
+                </Column>
+                <Column width="9rem" hAlign="Center">
+                  <Text text="{i18n>postingDate}"/>
+                </Column>
+                <Column width="7rem" hAlign="Center">
+                  <Text text="{i18n>filterHospital}"/>
+                </Column>
+                <Column width="7rem" hAlign="Center">
+                  <Text text="{i18n>filterModality}"/>
+                </Column>
+                <Column width="9rem" hAlign="Center">
+                  <Text text="{i18n>lblPlantSloc}"/>
+                </Column>
+                <Column width="8rem" hAlign="Center">
+                  <Text text="{i18n>colItemCount}"/>
+                </Column>
+                <Column width="15rem" hAlign="Center">
+                  <Text text="{i18n>filterSapDoc}"/>
+                </Column>
+                <Column width="8rem" hAlign="Center">
+                  <Text text="{i18n>colStatus}"/>
+                </Column>
+                <Column width="8rem" hAlign="Center">
+                  <Text text="{i18n>sharedTransactionOpen}"/>
+                </Column>
+                <Column width="8rem" hAlign="Center">
+                  <Text text="{i18n>sharedDeleteColumn}"/>
+                </Column>
               </columns>
               <items>
                 <ColumnListItem type="Inactive">
@@ -93,9 +109,9 @@
                       state="{path: 'view>Status', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlSharedOverviewStatus"/>
                     <Button text="{i18n>sharedTransactionOpen}" type="Transparent" press=".onOpenTransaction"
                       class="aamlSharedOpenBtn"/>
-                    <Button text="{i18n>sharedDeleteAction}" icon="sap-icon://delete" type="Transparent"
+                    <Button icon="sap-icon://delete" type="Transparent"
                       tooltip="{i18n>sharedDelete}" enabled="{view>CanDelete}"
-                      press=".onDeleteTransaction" class="aamlSharedDeleteBtn"/>
+                      press=".onDeleteTransaction" class="aamlDeleteSessionButton"/>
                   </cells>
                 </ColumnListItem>
               </items>

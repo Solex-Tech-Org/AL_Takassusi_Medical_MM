@@ -11,15 +11,12 @@
       <tnt:ToolHeader class="aamlHeader">
         <Button icon="sap-icon://menu2" type="Transparent"
                 tooltip="{i18n>toggleNav}" press=".onToggleSideNav"/>
-
         <!-- Left: title with subtitle underneath -->
         <VBox class="aamlHeaderBrand" renderType="Bare">
           <Title text="{i18n>appTitle}" level="H2" wrapping="false" class="aamlHeaderTitle"/>
           <Text text="{i18n>appSubtitle}" wrapping="false" class="aamlHeaderSubtitle"/>
         </VBox>
-
         <ToolbarSpacer/>
-
         <!-- Right: company name -->
         <Text text="{i18n>headerCompany}" wrapping="false" class="aamlHeaderCompany"/>
       </tnt:ToolHeader>
@@ -44,7 +41,6 @@
       <NavContainer id="appNavContainer" height="100%"/>
     </tnt:mainContents>
   </tnt:ToolPage>
-
   <!-- Footer: full width under header + side nav + content -->
   <Toolbar class="aamlFooter" design="Solid">
     <Text text="{i18n>footerLeft}" wrapping="false" class="aamlFooterText"/>

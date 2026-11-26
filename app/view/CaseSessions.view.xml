@@ -4,34 +4,27 @@
   xmlns="sap.m"
   xmlns:core="sap.ui.core"
   displayBlock="true">
-
   <Page
     showHeader="false"
     enableScrolling="true"
     class="app-page"
     busy="{view>/busy}">
-
     <content>
       <VBox class="app-pad sapUiSizeCompact">
-
         <Title
           text="{i18n>caseTitle}"
           level="H2"
           class="aamlPageTitle"/>
-
         <Text
           text="{i18n>sessionsSubtitle}"
           class="aamlPageSubtitle"/>
-
         <!-- ============ Create ============ -->
         <VBox class="aamlSection aamlSectionFirst">
           <HBox
             alignItems="End"
             class="aamlFilterBar aamlCreateBar">
-
             <VBox class="aamlFilterField aamlFilterActions">
               <Label text="&#160;"/>
-
               <HBox class="aamlFilterButtons">
                 <Button
                   text="{i18n>create}"
@@ -53,32 +46,26 @@
                   class="aamlBtn aamlBtnWide"/>
               </HBox>
             </VBox>
-
           </HBox>
         </VBox>
-
         <!-- ============ Filters ============ -->
         <VBox class="aamlSection">
           <Toolbar class="aamlTableToolbar">
             <core:Icon
               src="sap-icon://filter"
               class="aamlToolbarIcon"/>
-
             <Title
               text="{i18n>filters}"
               level="H3"/>
           </Toolbar>
-
           <HBox
             wrap="Wrap"
             alignItems="End"
             class="aamlFilterBar aamlFilter2">
-
             <VBox class="aamlFilterField">
               <Label
                 text="{i18n>colSessionId}"
                 labelFor="fSessionNo"/>
-
               <Input
                 id="fSessionNo"
                 width="100%"
@@ -86,12 +73,10 @@
                 submit=".onSearch"
                 liveChange=".onFilterInput"/>
             </VBox>
-
             <VBox class="aamlFilterField">
               <Label
                 text="{i18n>filterDate}"
                 labelFor="fDate"/>
-
               <DatePicker
                 id="fDate"
                 valueFormat="yyyy-MM-dd"
@@ -100,10 +85,8 @@
                 placeholder="{i18n>filterDate}"
                 change=".onFilterInput"/>
             </VBox>
-
             <VBox class="aamlFilterField aamlFilterActions">
               <Label text="&#160;"/>
-
               <HBox class="aamlFilterButtons">
                 <Button
                   text="{i18n>go}"
@@ -111,7 +94,6 @@
                   type="Emphasized"
                   press=".onSearch"
                   class="aamlBtn aamlBtnGo"/>
-
                 <Button
                   text="{i18n>clear}"
                   icon="sap-icon://clear-filter"
@@ -121,41 +103,31 @@
                   class="aamlBtn aamlBtnClear"/>
               </HBox>
             </VBox>
-
           </HBox>
         </VBox>
-
         <!-- ============ Previous Sessions ============ -->
         <VBox class="aamlSection">
-
           <!-- Toolbar ثابت: برّا الـ scroll الأفقي -->
           <Toolbar class="aamlTableToolbar">
-
             <core:Icon
               src="sap-icon://history"
               class="aamlToolbarIcon"/>
-
             <Title
               id="sessionsTitle"
               text="{i18n>sessionsTitle}"
               level="H3"/>
-
             <ToolbarSpacer/>
-
             <Button
               icon="sap-icon://refresh"
               type="Transparent"
               tooltip="{i18n>refresh}"
               press=".onRefresh"/>
-
           </Toolbar>
-
           <ScrollContainer
             horizontal="true"
             vertical="false"
             width="100%"
             class="aamlTableScroll">
-
             <Table
               id="sessionsTable"
               class="aamlTable"
@@ -175,74 +147,52 @@
                   { path: 'createdAt', descending: true }
                 ]
               }">
-
               <columns>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colSessionId}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>dateFrom}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>dateTo}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colCreated}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colTotalCases}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colPostedCases}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colRemainingCases}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colStatus}"/>
                 </Column>
-
                 <Column hAlign="Center" styleClass="aamlColCenter" width="7rem">
                   <Text text="{i18n>colActions}"/>
                 </Column>
-
               </columns>
-
               <items>
                 <ColumnListItem
                   type="Active"
                   press=".onSessionPress">
-
                   <cells>
-
                     <ObjectIdentifier title="{SessionNo}"/>
-
                     <Text text="{DateFrom}"/>
-
                     <Text text="{DateTo}"/>
-
                     <Text
                       text="{path: 'createdAt', formatter: '.formatter.dateTime'}"/>
-
                     <Text text="{TotalCases}"/>
-
                     <Text text="{PostedCases}"/>
-
                     <Text text="{RemainingCases}"/>
-
                     <ObjectStatus
                       class="aamlStatus"
                       text="{SessionStatus}"
                       state="{path: 'SessionStatus', formatter: '.formatter.statusState'}"/>
-
                     <Button
                       class="aamlDeleteSessionButton"
                       icon="sap-icon://delete"
@@ -250,19 +200,14 @@
                       tooltip="{i18n>deleteSession}"
                       enabled="{= ${PostedCases} === 0 }"
                       press=".onDeleteSession"/>
-
                   </cells>
                 </ColumnListItem>
               </items>
-
             </Table>
-
           </ScrollContainer>
         </VBox>
-
       </VBox>
     </content>
-
     <dependents>
       <Dialog
         id="importDialog"
