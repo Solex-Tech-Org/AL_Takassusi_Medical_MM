@@ -349,6 +349,10 @@ class RemoteS4MaterialApi {
         return rows.reduce((sum, row) => sum + Number(row.MatlWrhsStkQtyInMatlBaseUnit || 0), 0);
     }
 
+    async getMaterialStockRows(args) {
+        return this._stockRows(args);
+    }
+
     getHospitalModalityCostCenters(hospital, modality) {
         return getHospitalModalityCostCenters(hospital, modality);
     }
@@ -409,6 +413,12 @@ class RemoteS4MaterialApi {
             MaterialDocumentHeaderText: String(payload.MaterialDocumentHeaderText || '').slice(0, 25),
             to_MaterialDocumentItem: {
                 results: (payload.Items || []).map(item => {
+                    const batch = String(item.Batch || '').trim();
+                    const batchManaged = item.IsBatchManagementRequired === true
+                        || ['true', 'x', '1'].includes(String(item.IsBatchManagementRequired || '').trim().toLowerCase());
+                    if (batchManaged && !batch) {
+                        throw new Error(`SAP requires a Batch for batch-managed material ${item.Material}`);
+                    }
                     const row = {
                         GoodsMovementType: item.GoodsMovementType,
                         Material: item.Material,
@@ -419,6 +429,7 @@ class RemoteS4MaterialApi {
                         QuantityInEntryUnit: String(item.Quantity),
                         EntryUnit: item.EntryUnit
                     };
+                    if (batch) row.Batch = batch;
                     const costCenter = String(item.CostCenter || '').trim();
                     if (costCenter) row.CostCenter = costCenter;
                     return row;
@@ -473,6 +484,12 @@ class RemoteS4MaterialApi {
             throw new NotConfiguredError('The Standard SAP material-document header path for Shared Nursing must begin with /');
         }
         const data = this._sharedStandardDocumentBody(payload);
+        console.info('[s4-shared-posting] prepared material-document items', JSON.stringify(
+            data.to_MaterialDocumentItem.results.map(item => ({
+                Material: item.Material, Plant: item.Plant, StorageLocation: item.StorageLocation,
+                QuantityInEntryUnit: item.QuantityInEntryUnit, EntryUnit: item.EntryUnit, Batch: item.Batch || ''
+            }))
+        ));
         const api = await cds.connect.to(SERVICES.document);
         let response;
         try {
@@ -840,8 +857,10 @@ class ConfiguredS4MaterialApi {
 
     getBatchStock(args) { return this._reader().getBatchStock(args); }
     listBatchStock(args) { return this._reader().listBatchStock(args); }
+    getRemoteBatchStock(args) { return this.remote.listBatchStock(args); }
     getMaterialStock(args) { return this._reader().getMaterialStock(args); }
     getRemoteMaterialStock(args) { return this.remote.getMaterialStock(args); }
+    getRemoteMaterialStockRows(args) { return this.remote.getMaterialStockRows(args); }
 
     getHospitalModalityCostCenters(hospital, modality) {
         return this.remote.getHospitalModalityCostCenters(hospital, modality);

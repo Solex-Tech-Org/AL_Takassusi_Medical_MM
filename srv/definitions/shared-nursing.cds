@@ -11,6 +11,7 @@ extend service MaterialConsumptionService {
         ProductType : String;
         BUOM        : String;
         Available   : Decimal(15, 3);
+        IsBatchManagementRequired : Boolean;
     }
 
     type NursingAssignment {
@@ -43,6 +44,7 @@ extend service MaterialConsumptionService {
         Material    : String;
         Description : String;
         ProductType : String(20);
+        IsBatchManagementRequired : Boolean;
         Quantity    : Decimal(15, 3);
         BUOM        : String;
         Status      : String(20);
@@ -77,6 +79,7 @@ extend service MaterialConsumptionService {
         Material                : String(40);
         ProductType             : String(20);
         Description             : String(120);
+        IsBatchManagementRequired : Boolean;
         Quantity                : Decimal(15, 3);
         BUOM                    : String(10);
         Status                  : String(20);
@@ -85,6 +88,7 @@ extend service MaterialConsumptionService {
         SAPMaterialDocument     : String(10);
         SAPMaterialDocumentYear : String(4);
         SAPMaterialDocumentItem : String(6);
+        BatchDetails            : String(2000);
     }
 
     type SharedTransactionSummary {
@@ -136,6 +140,7 @@ extend service MaterialConsumptionService {
         SAPMaterialDocumentYear : String(4);
         SAPMaterialDocumentItem : String;
         AvailableAfter          : Decimal(15, 3);
+        BatchDetails            : String(2000);
     }
 
     type SharedResult {

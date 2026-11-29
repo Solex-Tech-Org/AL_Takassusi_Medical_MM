@@ -5,11 +5,13 @@ const V = require('../../common/validation/validators');
 const payload = require('../../common/integration/payload-builder');
 const { getS4Api, NotConfiguredError, getRemotePostingConfigIssues } = require('../../common/integration/s4-material-api');
 const { remotePostingEnabled, remoteReadsEnabled } = require('../../common/integration/s4-config');
+const { fefoSelect } = require('../../common/calculation/nuclear');
 const productCatalogApi = require('../../common/integration/s4-product-catalog-api');
 const slocApi = require('../../common/integration/s4-sloc-api');
 const E = () => cds.entities('aaml.mc');
 const cfg = () => cds.env.aaml || {};
-const truthy = value => value === true || value === 'true' || value === 'X' || value === 'x' || value === 1 || value === '1';
+const truthy = value => value === true || value === 1
+  || ['true', 'x', '1'].includes(String(value ?? '').trim().toLowerCase());
 const useRemoteSharedReads = () => remoteReadsEnabled() || remotePostingEnabled('NursingShared');
 console.info('[shared-nursing] startup posting configuration', {
   nodeEnv: process.env.NODE_ENV || null,
@@ -80,14 +82,15 @@ async function withAvailable(rows, hospital, modality) {
   const loc = await derive(hospital, modality);
   if (useRemoteSharedReads() && loc.Message) throw new Error(loc.Message);
   const s4 = getS4Api();
-  return Promise.all(rows.map(async m => ({
-    ...m,
-    Available: loc.Plant
-      ? await (useRemoteSharedReads()
-        ? s4.getRemoteMaterialStock({ material: m.Material, plant: loc.Plant, storageLocation: loc.StorageLocation })
-        : s4.getMaterialStock({ material: m.Material, plant: loc.Plant, storageLocation: loc.StorageLocation }))
-      : null
-  })));
+  return Promise.all(rows.map(async m => {
+    if (!loc.Plant) return { ...m, Available: null };
+    const stockArgs = { material: m.Material, plant: loc.Plant, storageLocation: loc.StorageLocation };
+    const available = truthy(m.IsBatchManagementRequired)
+      ? (await (useRemoteSharedReads() ? s4.getRemoteBatchStock(stockArgs) : s4.listBatchStock(stockArgs)))
+        .reduce((sum, batch) => sum + Number(batch.UnrestrictedQty || 0), 0)
+      : await (useRemoteSharedReads() ? s4.getRemoteMaterialStock(stockArgs) : s4.getMaterialStock(stockArgs));
+    return { ...m, Available: available };
+  }));
 }
 
 /** Local fallback: ACTIVE Nursing materials from MaterialMaster. */
@@ -95,7 +98,10 @@ async function searchLocal({ term, hospital, modality }) {
   const like = `%${String(term).toLowerCase()}%`;
   const rows = await SELECT.from(E().MaterialMaster).where({ MaterialType: 'Nursing', Active: true })
     .and('(lower(Material) like', like, 'or lower(Description) like', like, ')').limit(25);
-  return withAvailable(rows.map(m => ({ Material: m.Material, Description: m.Description, BUOM: m.BaseUnit })), hospital, modality);
+  return withAvailable(rows.map(m => ({
+    Material: m.Material, Description: m.Description, ProductType: m.ProductType || '', BUOM: m.BaseUnit,
+    IsBatchManagementRequired: truthy(m.IsBatchManagementRequired)
+  })), hospital, modality);
 }
 
 /** Search S/4 Product and ProductDescription; remote mode has no local material allowlist. */
@@ -129,9 +135,47 @@ function s4ItemIssues(item, product) {
   if (!baseUnit) issues.push({ code: 'BUOM_MISSING', message: 'S/4 Product is missing its base unit' });
   else if (!entryUnit) issues.push({ code: 'BUOM_MISSING', message: `Enter the S/4 material base unit ${baseUnit}` });
   else if (entryUnit !== baseUnit) issues.push({ code: 'BUOM_MISMATCH', message: `Quantity must be entered in S/4 base unit ${baseUnit}` });
-  if (truthy(product.IsBatchManagementRequired))
-    issues.push({ code: 'SAP_BATCH_REQUIRED', message: 'S/4 requires batch management, which Shared Nursing does not support yet' });
   return issues;
+}
+
+function parseBatchAllocations(value) {
+  if (!value) return [];
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+function formatBatchDetails(allocations, unit = '') {
+  return (allocations || []).map(allocation => {
+    const quantity = Number(allocation.Quantity);
+    const amount = Number.isFinite(quantity) ? String(Number(quantity.toFixed(3))) : String(allocation.Quantity || '');
+    const sled = allocation.ShelfLifeExpirationDate ? ` (SLED ${allocation.ShelfLifeExpirationDate})` : '';
+    const sapItem = allocation.SAPMaterialDocumentItem ? ` · SAP item ${allocation.SAPMaterialDocumentItem}` : '';
+    return `${allocation.Batch}: ${amount}${unit ? ` ${unit}` : ''}${sled}${sapItem}`;
+  }).join('; ');
+}
+
+function matchedBySource(postingItems, documentItems) {
+  const result = new Map();
+  for (let index = 0; index < postingItems.length; index += 1) {
+    const sourceID = String(postingItems[index].SourceItemID || '');
+    if (!result.has(sourceID)) result.set(sourceID, []);
+    result.get(sourceID).push(documentItems[index]);
+  }
+  return result;
+}
+
+function postingItemsFromSavedAllocations(sourceItems, storedItems) {
+  const byLine = new Map(storedItems.map(item => [Number(item.Line), item]));
+  return sourceItems.flatMap((item, index) => {
+    const sourceID = String(item.ID || `line-${index + 1}`);
+    const stored = byLine.get(index + 1);
+    const allocations = parseBatchAllocations(stored?.BatchAllocationsJson);
+    return allocations.length
+      ? allocations.map(allocation => ({ ...item, SourceItemID: sourceID, Batch: allocation.Batch, Quantity: allocation.Quantity }))
+      : [{ ...item, SourceItemID: sourceID }];
+  });
 }
 
 async function validate(input, { checkStock = true } = {}) {
@@ -156,7 +200,15 @@ async function validate(input, { checkStock = true } = {}) {
       productLookupError = error;
     }
   }
-  for (const it of input.Items || []) {
+  const postingItems = [];
+  const allocationsByItem = new Map();
+  const batchRowsByMaterial = new Map();
+  const stockRowsByMaterial = new Map();
+  const reservedByMaterial = new Map();
+  const availableByMaterial = new Map();
+  for (let itemIndex = 0; itemIndex < (input.Items || []).length; itemIndex += 1) {
+    const it = input.Items[itemIndex];
+    const sourceID = String(it.ID || `line-${itemIndex + 1}`);
     const sapProduct = useRemoteSharedReads() ? sapProducts.get(String(it.Material)) : null;
     const master = useRemoteSharedReads() ? null : await SELECT.one.from(E().MaterialMaster).where({ Material: it.Material });
     const issues = useRemoteSharedReads() ? [] : V.sharedItem(it, master);
@@ -167,24 +219,127 @@ async function validate(input, { checkStock = true } = {}) {
         issues.push(...s4ItemIssues(it, sapProduct));
       }
     }
+    // The exact-ID S/4 catalog read can omit this flag even when the search
+    // result marked the product as batch managed. Keep the saved flag as a
+    // conservative fallback so such a line cannot be posted without FEFO.
+    let batchManaged = truthy(it.IsBatchManagementRequired)
+      || truthy(sapProduct?.IsBatchManagementRequired)
+      || truthy(master?.IsBatchManagementRequired);
+    // Some S/4 Product Catalog responses do not expose the batch indicator
+    // consistently. If actual unrestricted stock rows contain batch IDs,
+    // treat the material as batch-managed and let FEFO choose its batch. This
+    // prevents sending an empty Batch to SAP and receiving M7/018 (Enter Batch).
+    if (checkStock && useRemoteSharedReads() && !batchManaged && loc.Plant && !issues.length) {
+      try {
+        const materialKey = String(it.Material);
+        const stockArgs = {
+          material: it.Material, plant: loc.Plant, storageLocation: loc.StorageLocation,
+          serviceDate: String(input.PostingDate || '').slice(0, 10)
+        };
+        // Probe the same eligible S/4 batches that FEFO will use. This also
+        // covers cases where the product catalog flag was returned as false.
+        if (!batchRowsByMaterial.has(materialKey)) {
+          const batches = await s4.getRemoteBatchStock(stockArgs);
+          batchRowsByMaterial.set(materialKey, batches || []);
+        }
+        batchManaged = (batchRowsByMaterial.get(materialKey) || []).length > 0;
+        // Even if no batch is eligible today, raw stock rows can still prove
+        // that the material is batch-managed. In that case the normal-stock
+        // path must not send a batchless posting to SAP.
+        if (!batchManaged) {
+          let stockRows = stockRowsByMaterial.get(materialKey);
+          if (!stockRows) {
+            stockRows = await s4.getRemoteMaterialStockRows({
+              material: it.Material, plant: loc.Plant, storageLocation: loc.StorageLocation
+            });
+            stockRowsByMaterial.set(materialKey, stockRows || []);
+          }
+          batchManaged = (stockRows || []).some(row => String(row.Batch || '').trim());
+        }
+      } catch (error) {
+        issues.push({
+          code: 'STOCK_LOOKUP_FAILED',
+          message: `S/4 stock detail lookup failed; batch requirement could not be confirmed: ${error.reason?.message || error.message || String(error)}`
+        });
+      }
+    }
+    if (useRemoteSharedReads()) {
+      console.info('[shared-nursing] batch classification', JSON.stringify({
+        material: it.Material,
+        inputFlag: it.IsBatchManagementRequired ?? null,
+        productCatalogFlag: sapProduct?.IsBatchManagementRequired ?? null,
+        batchManaged,
+        eligibleBatchCount: batchRowsByMaterial.get(String(it.Material))?.length ?? null
+      }));
+    }
     // stock guard: Available = 0 or Quantity > Available -> blocked (only when material/qty are otherwise valid and plant/sloc were derived)
     if (checkStock && !issues.length && loc.Plant) {
       try {
-        const available = await (useRemoteSharedReads()
-          ? s4.getRemoteMaterialStock({ material: it.Material, plant: loc.Plant, storageLocation: loc.StorageLocation })
-          : s4.getMaterialStock({ material: it.Material, plant: loc.Plant, storageLocation: loc.StorageLocation }));
-        issues.push(...V.sharedStock(available, totals[it.Material]));
+        if (batchManaged) {
+          let batches = batchRowsByMaterial.get(String(it.Material));
+          if (!batches) {
+            const args = { material: it.Material, plant: loc.Plant, storageLocation: loc.StorageLocation, serviceDate: String(input.PostingDate || '').slice(0, 10) };
+            batches = await (useRemoteSharedReads() ? s4.getRemoteBatchStock(args) : s4.listBatchStock(args));
+            batchRowsByMaterial.set(String(it.Material), batches || []);
+          }
+          let reserved = reservedByMaterial.get(String(it.Material));
+          if (!reserved) {
+            reserved = new Map();
+            reservedByMaterial.set(String(it.Material), reserved);
+          }
+          const selected = fefoSelect(batches || [], Number(it.Quantity), {
+            reservedByBatch: reserved,
+            serviceDate: String(input.PostingDate || '').slice(0, 10)
+          });
+          if (selected.shortfall > 0) {
+            issues.push({ code: 'BATCH_STOCK_SHORT', message: `Insufficient eligible FEFO batch stock for ${it.Material} (short ${selected.shortfall} ${String(it.BUOM || '').trim()})` });
+          } else {
+            const allocations = selected.allocations.map(allocation => ({
+              Batch: allocation.batch,
+              Quantity: allocation.vials,
+              ShelfLifeExpirationDate: allocation.shelfLifeExpirationDate || ''
+            }));
+            allocationsByItem.set(sourceID, allocations);
+            for (const allocation of selected.allocations) {
+              reserved.set(allocation.batch, (Number(reserved.get(allocation.batch)) || 0) + Number(allocation.vials));
+              postingItems.push({
+                ...it, IsBatchManagementRequired: true, SourceItemID: sourceID,
+                Batch: allocation.batch, Quantity: allocation.vials
+              });
+            }
+          }
+        } else {
+          let available = availableByMaterial.get(String(it.Material));
+          if (available === undefined) {
+            const args = { material: it.Material, plant: loc.Plant, storageLocation: loc.StorageLocation };
+            available = await (useRemoteSharedReads() ? s4.getRemoteMaterialStock(args) : s4.getMaterialStock(args));
+            availableByMaterial.set(String(it.Material), available);
+          }
+          issues.push(...V.sharedStock(available, totals[it.Material]));
+        }
       } catch (error) {
         issues.push({ code: 'STOCK_LOOKUP_FAILED', message: `S/4 stock lookup failed: ${error.reason?.message || error.message || String(error)}` });
       }
     }
+    if (!checkStock || !batchManaged) postingItems.push({
+      ...it, IsBatchManagementRequired: batchManaged, SourceItemID: sourceID
+    });
     if (issues.length) ok = false;
-    items.push({ Material: it.Material, Status: issues.length ? 'Error' : 'Ready', Message: V.msg(issues) });
+    items.push({
+      ID: it.ID,
+      Material: it.Material,
+      Status: issues.length ? 'Error' : 'Ready',
+      Message: V.msg(issues),
+      BatchDetails: formatBatchDetails(allocationsByItem.get(sourceID), it.BUOM)
+    });
   }
   if (!(input.Items || []).length) ok = false;
   const itemErrors = items.filter(i => i.Status === 'Error').map(i => `${i.Material}: ${i.Message}`).join('; ');
   const message = loc.Message || V.msg(mvIssues) || (!input.PostingDate ? 'Posting Date is required' : !(input.Items || []).length ? 'Add at least one material' : itemErrors || null);
-  return { ok: ok && !mvIssues.length, loc, mv, result: { Status: ok && !mvIssues.length ? 'Ready' : 'Blocked', Message: message, Items: items } };
+  return {
+    ok: ok && !mvIssues.length, loc, mv, postingItems, allocationsByItem,
+    result: { Status: ok && !mvIssues.length ? 'Ready' : 'Blocked', Message: message, Items: items }
+  };
 }
 const validateShared = async input => (await validate(input)).result;
 
@@ -255,6 +410,7 @@ function transactionItemResult(item, head) {
     Line: item.Line,
     Material: item.Material,
     ProductType: item.ProductType || '',
+    IsBatchManagementRequired: truthy(item.IsBatchManagementRequired),
     Description: item.MaterialDescription || '',
     Quantity: item.Quantity,
     BUOM: item.BUOM || '',
@@ -263,7 +419,8 @@ function transactionItemResult(item, head) {
     AvailableAfter: item.AvailableAfter ?? null,
     SAPMaterialDocument: item.SAPMaterialDocument || (head.Status === 'Posted' ? head.SAPMaterialDocument : '') || '',
     SAPMaterialDocumentYear: item.SAPMaterialDocumentYear || (head.Status === 'Posted' ? head.SAPMaterialDocumentYear : '') || '',
-    SAPMaterialDocumentItem: item.SAPMaterialDocumentItem || ''
+    SAPMaterialDocumentItem: item.SAPMaterialDocumentItem || '',
+    BatchDetails: formatBatchDetails(parseBatchAllocations(item.BatchAllocationsJson), item.BUOM)
   };
 }
 
@@ -432,11 +589,13 @@ async function saveTransaction(input) {
       Line: previousLine(existingById, itemId, existingItems),
       Material: material,
       ProductType: String(raw.ProductType || '').trim().slice(0, 20) || null,
+      IsBatchManagementRequired: truthy(raw.IsBatchManagementRequired),
       MaterialDescription: String(raw.Description || raw.MaterialDescription || '').trim().slice(0, 120) || null,
       Quantity: quantity,
       BUOM: String(raw.BUOM || '').trim().slice(0, 10) || null,
       Status: status,
-      Message: message
+      Message: message,
+      BatchAllocationsJson: null
     });
   }
 
@@ -519,6 +678,7 @@ async function postTransaction(input) {
       ID: item.ID,
       Material: item.Material,
       Description: item.MaterialDescription,
+      IsBatchManagementRequired: truthy(item.IsBatchManagementRequired),
       Quantity: Number(item.Quantity),
       BUOM: item.BUOM
     }))
@@ -539,8 +699,6 @@ async function postTransaction(input) {
   if (configIssues.length) throw new Error(V.msg(configIssues));
 
   const batchKey = payload.idempotencyKey(['SHARED-TX-POST', transactionID, ...selectedIDs.sort()]);
-  await Promise.all(selected.map(item => cds.ql.UPDATE(SharedConsumptionItems, item.ID).with({ Status: 'Posting', Message: null })));
-  await cds.ql.UPDATE(SharedConsumptions, transactionID).with({ Status: 'Posting', ErrorMessage: null });
   const documentPayload = payload.shared({
     ...head,
     ID: transactionID,
@@ -549,7 +707,9 @@ async function postTransaction(input) {
     Plant: v.loc.Plant,
     StorageLocation: v.loc.StorageLocation,
     CostCenter: v.loc.CostCenter || head.CostCenter
-  }, postInput.Items, v.mv, batchKey);
+  }, v.postingItems, v.mv, batchKey);
+  await Promise.all(selected.map(item => cds.ql.UPDATE(SharedConsumptionItems, item.ID).with({ Status: 'Posting', Message: null })));
+  await cds.ql.UPDATE(SharedConsumptions, transactionID).with({ Status: 'Posting', ErrorMessage: null });
 
   let response;
   let uncertain = false;
@@ -577,7 +737,7 @@ async function postTransaction(input) {
   } else if (response.success) {
     try {
       const sapItems = await getS4Api().findDocumentItems(response.MaterialDocument, response.MaterialDocumentYear, 'NursingShared');
-      const matched = matchPostedItems(postInput.Items, sapItems, v.loc, v.mv.GoodsMovementType);
+      const matched = matchPostedItems(v.postingItems, sapItems, v.loc, v.mv.GoodsMovementType);
       if (!matched) {
         uncertain = true;
         response = {
@@ -609,14 +769,23 @@ async function postTransaction(input) {
       }
     }
   }
-  await Promise.all(selected.map(async (item, index) => {
-    const sapItem = response.Items?.[index];
+  const matchedForSource = response.success
+    ? matchedBySource(v.postingItems, response.Items || [])
+    : new Map();
+  await Promise.all(selected.map(async item => {
+    const sourceID = String(item.ID);
+    const sapItems = matchedForSource.get(sourceID) || [];
+    const batchAllocations = (v.allocationsByItem.get(sourceID) || []).map((allocation, index) => ({
+      ...allocation,
+      SAPMaterialDocumentItem: sapItems[index]?.MaterialDocumentItem || ''
+    }));
     await cds.ql.UPDATE(SharedConsumptionItems, item.ID).with({
       Status: lineStatus,
       Message: message.slice(0, 500),
       SAPMaterialDocument: response.MaterialDocument || null,
       SAPMaterialDocumentYear: response.MaterialDocumentYear || null,
-      SAPMaterialDocumentItem: sapItem?.MaterialDocumentItem || null,
+      SAPMaterialDocumentItem: sapItems[0]?.MaterialDocumentItem || null,
+      BatchAllocationsJson: batchAllocations.length ? JSON.stringify(batchAllocations) : null,
       AvailableAfter: availableByMaterial.get(String(item.Material)) ?? null
     });
   }));
@@ -642,16 +811,25 @@ async function postTransaction(input) {
     Message: message,
     SAPMaterialDocument: response.MaterialDocument || '',
     SAPMaterialDocumentYear: response.MaterialDocumentYear || '',
-    Items: selected.map((item, index) => ({
-      ID: item.ID,
-      Material: item.Material,
-      Status: lineStatus,
-      Message: message,
-      SAPMaterialDocument: response.MaterialDocument || '',
-      SAPMaterialDocumentYear: response.MaterialDocumentYear || '',
-      SAPMaterialDocumentItem: response.Items?.[index]?.MaterialDocumentItem || '',
-      AvailableAfter: availableByMaterial.get(String(item.Material)) ?? null
-    }))
+    Items: selected.map(item => {
+      const sourceID = String(item.ID);
+      const sapItems = matchedForSource.get(sourceID) || [];
+      const allocations = (v.allocationsByItem.get(sourceID) || []).map((allocation, index) => ({
+        ...allocation,
+        SAPMaterialDocumentItem: sapItems[index]?.MaterialDocumentItem || ''
+      }));
+      return {
+        ID: item.ID,
+        Material: item.Material,
+        Status: lineStatus,
+        Message: message,
+        SAPMaterialDocument: response.MaterialDocument || '',
+        SAPMaterialDocumentYear: response.MaterialDocumentYear || '',
+        SAPMaterialDocumentItem: sapItems[0]?.MaterialDocumentItem || '',
+        BatchDetails: formatBatchDetails(allocations, item.BUOM),
+        AvailableAfter: availableByMaterial.get(String(item.Material)) ?? null
+      };
+    })
   };
 }
 
@@ -666,6 +844,7 @@ function matchPostedItems(requestItems, documentItems, location, movementType) {
       && same(actual.Plant, location.Plant)
       && same(actual.StorageLocation, location.StorageLocation)
       && same(actual.GoodsMovementType, movementType)
+      && (!requested.Batch || same(actual.Batch, requested.Batch))
       && Number.isFinite(Number(actual.QuantityInBaseUnit))
       && Math.abs(Number(actual.QuantityInBaseUnit) - Number(requested.Quantity)) < 0.0005);
     if (index < 0) return null;
@@ -703,17 +882,19 @@ async function post(input) {
     const v0 = await validate(input, { checkStock: false });
     let matchedItems = null;
     let verificationMessage = '';
+    const storedItems = await SELECT.from(SharedConsumptionItems).where({ Parent_ID: dup.ID }).orderBy('Line asc');
+    const expectedPostingItems = postingItemsFromSavedAllocations(items || [], storedItems);
     try {
       if (v0.ok && dup.SAPMaterialDocument && dup.SAPMaterialDocumentYear) {
         const documentItems = await getS4Api().findDocumentItems(dup.SAPMaterialDocument, dup.SAPMaterialDocumentYear, 'NursingShared');
-        matchedItems = matchPostedItems(items, documentItems, v0.loc, v0.mv.GoodsMovementType);
+        matchedItems = matchPostedItems(expectedPostingItems, documentItems, v0.loc, v0.mv.GoodsMovementType);
       }
       if (!matchedItems) verificationMessage = `Stored SAP document ${dup.SAPMaterialDocument || '(missing)'}/${dup.SAPMaterialDocumentYear || '(missing)'} does not verify against the Shared Nursing request. The request is blocked; verify SAP before retrying.`;
     } catch (error) {
       verificationMessage = `Could not verify stored SAP document ${dup.SAPMaterialDocument || '(missing)'}/${dup.SAPMaterialDocumentYear || '(missing)'} (${error.reason?.message || error.message || String(error)}). The request is blocked; verify SAP before retrying.`;
     }
     if (matchedItems) {
-      const storedItems = await SELECT.from(SharedConsumptionItems).where({ Parent_ID: dup.ID });
+      const matchedByLine = matchedBySource(expectedPostingItems, matchedItems);
       const normalizeItem = value => String(value ?? '').trim().replace(/^0+/, '') || '0';
       const storedByDocumentItem = new Map(storedItems.map(item => [
         `${normalizeItem(item.SAPMaterialDocumentItem)}|${String(item.Material || '').trim()}`,
@@ -724,12 +905,18 @@ async function post(input) {
         Status: 'Posted', Message: message, SAPMaterialDocument: dup.SAPMaterialDocument,
         SAPMaterialDocumentYear: dup.SAPMaterialDocumentYear,
         Items: v0.result.Items.map((item, index) => {
-          const documentItem = matchedItems[index]?.MaterialDocumentItem;
-          const stored = storedByDocumentItem.get(`${normalizeItem(documentItem)}|${String(item.Material || '').trim()}`);
+          const source = items[index];
+          const sourceID = String(source?.ID || `line-${index + 1}`);
+          const sourceDocumentItems = matchedByLine.get(sourceID) || [];
+          const documentItem = sourceDocumentItems[0]?.MaterialDocumentItem;
+          const stored = storedByDocumentItem.get(`${normalizeItem(documentItem)}|${String(item.Material || '').trim()}`)
+            || storedItems[index];
+          const allocations = parseBatchAllocations(storedItems[index]?.BatchAllocationsJson);
           return {
             ...item, Status: 'Posted', SAPMaterialDocumentItem: documentItem,
             Message: stored?.Message || null,
-            AvailableAfter: stored?.AvailableAfter ?? null
+            AvailableAfter: stored?.AvailableAfter ?? null,
+            BatchDetails: formatBatchDetails(allocations, source?.BUOM)
           };
         })
       };
@@ -768,7 +955,7 @@ async function post(input) {
   const { Hospital, Modality, ...persistedHead } = head;
   persistedHead.Hospital_Code = Hospital;
   persistedHead.Modality_Code = Modality;
-  const body = payload.shared(head, items, v.mv, key);
+  const body = payload.shared(head, v.postingItems, v.mv, key);
   let res; let uncertain = false;
   try { res = await getS4Api().postMaterialDocument(body); }
   catch (e) {
@@ -793,7 +980,7 @@ async function post(input) {
   } else if (res.success) {
     try {
       const documentItems = await getS4Api().findDocumentItems(res.MaterialDocument, res.MaterialDocumentYear, 'NursingShared');
-      const matchedItems = matchPostedItems(items, documentItems, v.loc, v.mv.GoodsMovementType);
+      const matchedItems = matchPostedItems(v.postingItems, documentItems, v.loc, v.mv.GoodsMovementType);
       if (!matchedItems) {
         uncertain = true;
         res = {
@@ -834,13 +1021,24 @@ async function post(input) {
   // Keep SAP's actual response message when available. The Standard API may
   // omit a success message, so use a clear fallback instead of an empty table cell.
   const responseMessage = String(res.Message || (res.success ? 'Posted successfully in SAP' : 'SAP posting failed')).trim();
-  const rows = await Promise.all(items.map(async (it, i) => ({
-    Line: i + 1, Material: it.Material, Quantity: it.Quantity, BUOM: it.BUOM,
-    MaterialDescription: it.Description || null,
-    SAPMaterialDocumentItem: res.Items?.[i]?.MaterialDocumentItem,
-    AvailableAfter: availableAfterByMaterial.get(String(it.Material || '').trim()) ?? null,
-    Message: responseMessage.slice(0, 255)
-  })));
+  const matchedForSource = res.success ? matchedBySource(v.postingItems, res.Items || []) : new Map();
+  const rows = items.map((it, index) => {
+    const sourceID = String(it.ID || `line-${index + 1}`);
+    const sapItems = matchedForSource.get(sourceID) || [];
+    const allocations = (v.allocationsByItem.get(sourceID) || []).map((allocation, allocationIndex) => ({
+      ...allocation,
+      SAPMaterialDocumentItem: sapItems[allocationIndex]?.MaterialDocumentItem || ''
+    }));
+    return {
+      Line: index + 1, Material: it.Material, Quantity: it.Quantity, BUOM: it.BUOM,
+      IsBatchManagementRequired: truthy(it.IsBatchManagementRequired),
+      MaterialDescription: it.Description || null,
+      SAPMaterialDocumentItem: sapItems[0]?.MaterialDocumentItem || null,
+      BatchAllocationsJson: allocations.length ? JSON.stringify(allocations) : null,
+      AvailableAfter: availableAfterByMaterial.get(String(it.Material || '').trim()) ?? null,
+      Message: responseMessage.slice(0, 255)
+    };
+  });
   if (!dup) await INSERT.into(SharedConsumptions).entries({
     ...persistedHead, Status: status, ErrorMessage: res.success ? null : responseMessage.slice(0, 500),
     SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear, Items: rows
@@ -861,11 +1059,21 @@ async function post(input) {
   });
   return {
     Status: status, Message: responseMessage, SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear,
-    Items: v.result.Items.map((r, i) => ({
-      ...r, Status: status, Message: responseMessage,
-      SAPMaterialDocumentItem: res.Items?.[i]?.MaterialDocumentItem,
-      AvailableAfter: availableAfterByMaterial.get(String(items[i]?.Material || '').trim()) ?? null
-    }))
+    Items: v.result.Items.map((r, index) => {
+      const it = items[index];
+      const sourceID = String(it?.ID || `line-${index + 1}`);
+      const sapItems = matchedForSource.get(sourceID) || [];
+      const allocations = (v.allocationsByItem.get(sourceID) || []).map((allocation, allocationIndex) => ({
+        ...allocation,
+        SAPMaterialDocumentItem: sapItems[allocationIndex]?.MaterialDocumentItem || ''
+      }));
+      return {
+        ...r, Status: status, Message: responseMessage,
+        SAPMaterialDocumentItem: sapItems[0]?.MaterialDocumentItem,
+        BatchDetails: formatBatchDetails(allocations, it?.BUOM),
+        AvailableAfter: availableAfterByMaterial.get(String(it?.Material || '').trim()) ?? null
+      };
+    })
   };
 }
 module.exports = {

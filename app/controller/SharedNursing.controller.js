@@ -2,9 +2,10 @@ sap.ui.define([
     "aaml/material/controller/BaseController",
     "aaml/material/model/models",
     "aaml/material/model/formatter",
+    "sap/ui/core/Fragment",
     "sap/m/MessageBox",
     "sap/m/MessageToast"
-], function (BaseController, models, formatter, MessageBox, MessageToast) {
+], function (BaseController, models, formatter, Fragment, MessageBox, MessageToast) {
     "use strict";
 
     const SNAPSHOT_UNAVAILABLE = "—";
@@ -22,8 +23,6 @@ sap.ui.define([
             if (!vm.getProperty("/StatusFilter")) vm.setProperty("/StatusFilter", "ALL");
             this.getView().setModel(vm, "view");
             this._assignmentRequest = 0;
-            const field = this.byId("matSearch");
-            if (field) field.addEventDelegate({ onfocusin: () => this._showAllMaterialSuggestions() });
             const router = component.getRouter();
             this._isDetailView = !this.byId("sharedTransactionsTable");
             if (this._isDetailView) {
@@ -120,11 +119,6 @@ sap.ui.define([
             this._applyTransactionFilters();
         },
 
-        onSharedStatusChange: function () {
-            this.onSharedFilterInput();
-            this._applyTransactionFilters();
-        },
-
         _applyTransactionFilters: function () {
             const vm = this._vm();
             const transactionFilter = String(vm.getProperty("/TransactionFilter") || "").trim().toLowerCase();
@@ -178,12 +172,13 @@ sap.ui.define([
             vm.setProperty("/Plant", "");
             vm.setProperty("/StorageLocation", "");
             vm.setProperty("/Items", []);
-            vm.setProperty("/Suggestions", []);
+            vm.setProperty("/MaterialDialogResults", []);
+            vm.setProperty("/MaterialDialogSelected", []);
+            vm.setProperty("/MaterialDialogMessage", "");
+            vm.setProperty("/MaterialDialogMessageType", "Information");
             vm.setProperty("/SelectedItemIDs", []);
             vm.setProperty("/ErrorMessage", "");
             vm.setProperty("/ClientRequestId", crypto.randomUUID());
-            this._materialBrowseKey = null;
-            this._materialBrowseRows = null;
             const search = this.byId("matSearch");
             if (search) search.setValue("");
         },
@@ -234,6 +229,12 @@ sap.ui.define([
                 Material: item.Material || "",
                 Description: item.Description || "",
                 ProductType: item.ProductType || "",
+                IsBatchManagementRequired: item.IsBatchManagementRequired === true
+                    || item.IsBatchManagementRequired === "true"
+                    || item.IsBatchManagementRequired === "X"
+                    || item.IsBatchManagementRequired === "x"
+                    || item.IsBatchManagementRequired === 1
+                    || item.IsBatchManagementRequired === "1",
                 Quantity: item.Quantity == null ? "" : String(item.Quantity),
                 BUOM: item.BUOM || "",
                 PlantSloc: [detail.Plant, detail.StorageLocation].filter(Boolean).join(" / "),
@@ -247,6 +248,7 @@ sap.ui.define([
                 SAPMaterialDocument: item.SAPMaterialDocument || "",
                 SAPMaterialDocumentYear: item.SAPMaterialDocumentYear || "",
                 SAPMaterialDocumentItem: item.SAPMaterialDocumentItem || "",
+                BatchDetails: item.BatchDetails || "",
                 QtyState: "None", QtyStateText: ""
             }));
             const allFinal = items.length > 0 && items.every(item => ["Posted", "Blocked"].includes(item.StatusCode));
@@ -268,10 +270,11 @@ sap.ui.define([
             vm.setProperty("/StorageLocation", detail.StorageLocation || "");
             vm.setProperty("/Items", items);
             vm.setProperty("/SelectedItemIDs", []);
-            vm.setProperty("/Suggestions", []);
+            vm.setProperty("/MaterialDialogResults", []);
+            vm.setProperty("/MaterialDialogSelected", []);
+            vm.setProperty("/MaterialDialogMessage", "");
+            vm.setProperty("/MaterialDialogMessageType", "Information");
             vm.setProperty("/ErrorMessage", detail.Message || "");
-            this._materialBrowseKey = null;
-            this._materialBrowseRows = null;
             const search = this.byId("matSearch");
             if (search) search.setValue("");
         },
@@ -323,7 +326,10 @@ sap.ui.define([
         _clearNewAssignment: function () {
             const vm = this._vm();
             vm.setProperty("/Items", []);
-            vm.setProperty("/Suggestions", []);
+            vm.setProperty("/MaterialDialogResults", []);
+            vm.setProperty("/MaterialDialogSelected", []);
+            vm.setProperty("/MaterialDialogMessage", "");
+            vm.setProperty("/MaterialDialogMessageType", "Information");
             vm.setProperty("/CostCenter", "");
             vm.setProperty("/ProfitCenter", "");
             vm.setProperty("/Plant", "");
@@ -333,80 +339,126 @@ sap.ui.define([
             vm.setProperty("/ErrorMessage", "");
             const search = this.byId("matSearch");
             if (search) search.setValue("");
-            this._materialBrowseKey = null;
-            this._materialBrowseRows = null;
         },
 
         onPostingDateChange: function () { this._vm().setProperty("/ErrorMessage", ""); },
 
-        _search: async function (term) {
+        onOpenMaterialValueHelp: async function () {
             const vm = this._vm();
-            term = String(term || "").trim();
-            if (term.length === 1) { vm.setProperty("/Suggestions", []); return []; }
-            const hospital = vm.getProperty("/Hospital"), modality = vm.getProperty("/Modality");
-            if (!hospital || !modality) { vm.setProperty("/Suggestions", []); return []; }
-            const request = this._searchReq = (this._searchReq || 0) + 1;
-            const result = await this.callFunction("searchNursingMaterials", { term, hospital, modality });
-            const rows = this._rows(result);
-            if (request === this._searchReq && hospital === vm.getProperty("/Hospital") && modality === vm.getProperty("/Modality"))
-                vm.setProperty("/Suggestions", rows);
-            return rows;
+            if (!vm.getProperty("/Hospital") || !vm.getProperty("/Modality")) {
+                return MessageToast.show(this.getText("sharedSelectAssignmentFirst"));
+            }
+            if (vm.getProperty("/TransactionLocked")) return;
+
+            try {
+                if (!this._materialValueHelpDialog) {
+                    if (!this._materialValueHelpDialogPromise) {
+                        this._materialValueHelpDialogPromise = Fragment.load({
+                            id: this.getView().getId(),
+                            name: "aaml.material.view.fragments.SharedMaterialValueHelp",
+                            controller: this
+                        }).then(dialog => {
+                            this.getView().addDependent(dialog);
+                            return dialog;
+                        });
+                    }
+                    try {
+                        this._materialValueHelpDialog = await this._materialValueHelpDialogPromise;
+                    } catch (error) {
+                        this._materialValueHelpDialogPromise = null;
+                        throw error;
+                    }
+                }
+                const search = this.byId("materialValueHelpSearch");
+                const table = this.byId("materialValueHelpTable");
+                if (search) search.setValue("");
+                if (table) table.removeSelections(true);
+                vm.setProperty("/MaterialDialogSelected", []);
+                vm.setProperty("/MaterialDialogMessage", "");
+                vm.setProperty("/MaterialDialogMessageType", "Information");
+                this._materialValueHelpDialog.open();
+                await this._loadMaterialValueHelpRows("");
+            } catch (error) {
+                this.showError(error);
+            }
         },
 
-        _showAllMaterialSuggestions: async function () {
-            const vm = this._vm(), field = this.byId("matSearch");
-            if (!field || !vm.getProperty("/Hospital") || !vm.getProperty("/Modality") || vm.getProperty("/TransactionLocked") || field.getValue().trim()) return;
-            const key = `${vm.getProperty("/Hospital")}|${vm.getProperty("/Modality")}`;
-            if (this._materialBrowseKey === key && this._materialBrowseRows) {
-                vm.setProperty("/Suggestions", this._materialBrowseRows);
-                field.suggest();
+        onMaterialValueHelpSearch: function (event) {
+            const query = event && event.getParameter("query");
+            const search = this.byId("materialValueHelpSearch");
+            return this._loadMaterialValueHelpRows(query == null ? search.getValue() : query);
+        },
+
+        _loadMaterialValueHelpRows: async function (term) {
+            const vm = this._vm();
+            const hospital = vm.getProperty("/Hospital"), modality = vm.getProperty("/Modality");
+            const query = String(term || "").trim();
+            const request = this._materialDialogRequest = (this._materialDialogRequest || 0) + 1;
+            const resultsTable = this.byId("materialValueHelpTable");
+            if (resultsTable) resultsTable.removeSelections(true);
+            vm.setProperty("/MaterialDialogSelected", []);
+            if (!hospital || !modality) {
+                vm.setProperty("/MaterialDialogResults", []);
+                vm.setProperty("/MaterialDialogMessage", this.getText("sharedRequiredHeader"));
+                vm.setProperty("/MaterialDialogMessageType", "Information");
+                vm.setProperty("/MaterialDialogBusy", false);
                 return;
             }
+            if (query && query.length < 2) {
+                vm.setProperty("/MaterialDialogResults", []);
+                vm.setProperty("/MaterialDialogMessage", this.getText("materialValueHelpMinChars"));
+                vm.setProperty("/MaterialDialogMessageType", "Information");
+                vm.setProperty("/MaterialDialogBusy", false);
+                return;
+            }
+
+            vm.setProperty("/MaterialDialogBusy", true);
+            vm.setProperty("/MaterialDialogMessage", "");
+            vm.setProperty("/MaterialDialogMessageType", "Information");
             try {
-                const rows = await this._search("");
-                if (key !== `${vm.getProperty("/Hospital")}|${vm.getProperty("/Modality")}` || field.getValue().trim()) return;
-                this._materialBrowseKey = key;
-                this._materialBrowseRows = rows;
-                field.suggest();
+                const result = await this.callFunction("searchNursingMaterials", { term: query, hospital, modality });
+                if (request !== this._materialDialogRequest
+                    || hospital !== vm.getProperty("/Hospital") || modality !== vm.getProperty("/Modality")) return;
+                vm.setProperty("/MaterialDialogResults", this._rows(result));
             } catch (error) {
-                vm.setProperty("/Suggestions", []);
-                MessageToast.show(error.message || this.getText("selectMaterialFirst"));
+                if (request === this._materialDialogRequest) {
+                    vm.setProperty("/MaterialDialogResults", []);
+                    vm.setProperty("/MaterialDialogMessage", error.message || String(error));
+                    vm.setProperty("/MaterialDialogMessageType", "Error");
+                }
+            } finally {
+                if (request === this._materialDialogRequest) vm.setProperty("/MaterialDialogBusy", false);
             }
         },
 
-        onSuggest: async function (event) {
-            const field = event.getSource();
-            const term = event.getParameter("suggestValue") || field.getValue();
-            try {
-                const rows = await this._search(term);
-                if (!term) {
-                    this._materialBrowseKey = `${this._vm().getProperty("/Hospital")}|${this._vm().getProperty("/Modality")}`;
-                    this._materialBrowseRows = rows;
-                }
-                field.suggest();
-            } catch (error) {
-                this._vm().setProperty("/Suggestions", []);
-                MessageToast.show(error.message || this.getText("selectMaterialFirst"));
-            }
+        onMaterialValueHelpSelectionChange: function () {
+            const table = this.byId("materialValueHelpTable");
+            const selected = table ? table.getSelectedItems()
+                .map(item => item.getBindingContext("view").getObject()) : [];
+            this._vm().setProperty("/MaterialDialogSelected", selected);
         },
 
-        onAddMaterial: async function (event) {
-            if (event.getParameter && event.getParameter("clearButtonPressed")) return;
-            const vm = this._vm(), field = this.byId("matSearch");
-            const selected = event.getParameter && event.getParameter("suggestionItem");
-            let material;
-            if (selected) material = vm.getProperty(selected.getBindingContext("view").getPath());
-            else {
-                const typed = String(field.getValue() || "").trim();
-                let suggestions = vm.getProperty("/Suggestions") || [];
-                if (!suggestions.length && typed.length >= 2) {
-                    try { suggestions = await this._search(typed); }
-                    catch (error) { this.showError(error); return; }
-                }
-                material = typed ? (suggestions.find(row => String(row.Material) === typed) || (suggestions.length === 1 ? suggestions[0] : null)) : null;
+        onMaterialValueHelpConfirm: function () {
+            const vm = this._vm();
+            const materials = vm.getProperty("/MaterialDialogSelected") || [];
+            if (!materials.length) return MessageToast.show(this.getText("materialValueHelpSelectFirst"));
+            materials.forEach(material => this._add(material));
+            vm.setProperty("/MaterialDialogSelected", []);
+            if (this._materialValueHelpDialog) this._materialValueHelpDialog.close();
+        },
+
+        onMaterialValueHelpCancel: function () {
+            if (this._materialValueHelpDialog) this._materialValueHelpDialog.close();
+            this._vm().setProperty("/MaterialDialogSelected", []);
+        },
+
+        onExit: function () {
+            this._materialDialogRequest = (this._materialDialogRequest || 0) + 1;
+            if (this._materialValueHelpDialog) {
+                this._materialValueHelpDialog.destroy();
+                this._materialValueHelpDialog = null;
             }
-            if (!material) return MessageToast.show(this.getText("selectMaterialFirst"));
-            this._add(material);
+            this._materialValueHelpDialogPromise = null;
         },
 
         _add: function (material) {
@@ -418,16 +470,22 @@ sap.ui.define([
                 const item = {
                     ID: crypto.randomUUID(), Material: material.Material, Description: material.Description || "",
                     ProductType: material.ProductType || "", Quantity: "", BUOM: material.BUOM || "",
+                    IsBatchManagementRequired: material.IsBatchManagementRequired === true
+                        || material.IsBatchManagementRequired === "true"
+                        || material.IsBatchManagementRequired === "X"
+                        || material.IsBatchManagementRequired === "x"
+                        || material.IsBatchManagementRequired === 1
+                        || material.IsBatchManagementRequired === "1",
                     PlantSloc: [vm.getProperty("/Plant"), vm.getProperty("/StorageLocation")].filter(Boolean).join(" / "),
                     CostCenter: vm.getProperty("/CostCenter") || "",
                     Available: material.Available ?? null, StatusCode: "Draft",
                     StatusMessage: material.Available != null && !(Number(material.Available) > 0) ? this.getText("noStock") : "",
                     QtyState: "None", QtyStateText: "",
-                    SAPMaterialDocument: "", SAPMaterialDocumentYear: "", SAPMaterialDocumentItem: ""
+                    SAPMaterialDocument: "", SAPMaterialDocumentYear: "", SAPMaterialDocumentItem: "", BatchDetails: ""
                 };
                 vm.setProperty("/Items", [...items, item]);
             }
-            vm.setProperty("/Suggestions", []);
+            vm.setProperty("/MaterialDialogSelected", []);
             const field = this.byId("matSearch");
             if (field) { field.setValue(""); if (!sap.ui.Device.system.phone) field.focus(); }
         },
@@ -481,6 +539,12 @@ sap.ui.define([
                     Material: item.Material,
                     Description: item.Description,
                     ProductType: item.ProductType,
+                    IsBatchManagementRequired: item.IsBatchManagementRequired === true
+                        || item.IsBatchManagementRequired === "true"
+                        || item.IsBatchManagementRequired === "X"
+                        || item.IsBatchManagementRequired === "x"
+                        || item.IsBatchManagementRequired === 1
+                        || item.IsBatchManagementRequired === "1",
                     Quantity: item.Quantity === "" || item.Quantity == null ? null : Number(item.Quantity),
                     BUOM: item.BUOM,
                     Status: item.StatusCode,
@@ -524,7 +588,13 @@ sap.ui.define([
                     const match = rows.find(row => String(row.Material) === String(item.Material));
                     byMaterial.set(item.Material, match ? {
                         Available: match.Available ?? null, ProductType: match.ProductType || "",
-                        Description: match.Description || "", BUOM: match.BUOM || ""
+                        Description: match.Description || "", BUOM: match.BUOM || "",
+                        IsBatchManagementRequired: match.IsBatchManagementRequired === true
+                            || match.IsBatchManagementRequired === "true"
+                            || match.IsBatchManagementRequired === "X"
+                            || match.IsBatchManagementRequired === "x"
+                            || match.IsBatchManagementRequired === 1
+                            || match.IsBatchManagementRequired === "1"
                     } : { Available: null });
                 } catch (error) {
                     console.warn("Could not refresh S/4 stock for Shared Nursing material", item.Material, error);
@@ -537,7 +607,8 @@ sap.ui.define([
                 return current
                     ? {
                         ...item, ...(isLockedStatus(item.StatusCode) ? {} : { Available: current.Available }), ProductType: item.ProductType || current.ProductType || "",
-                        Description: item.Description || current.Description || "", BUOM: item.BUOM || current.BUOM || ""
+                        Description: item.Description || current.Description || "", BUOM: item.BUOM || current.BUOM || "",
+                        IsBatchManagementRequired: item.IsBatchManagementRequired || current.IsBatchManagementRequired || false
                     }
                     : item;
             }));

@@ -70,6 +70,9 @@ function wastePosting(close, allocs, mv, key, postingDate) {
 }
 
 function shared(h, items, mv, key) {
+    const batchManaged = value => value === true || value === 'true' || value === 'X' || value === 'x' || value === 1 || value === '1';
+    const missingBatch = items.find(item => batchManaged(item.IsBatchManagementRequired) && !String(item.Batch || '').trim());
+    if (missingBatch) throw new Error(`SAP requires a Batch for batch-managed material ${missingBatch.Material}`);
     return {
         ...baseHeader({
             // Keep the Shared Nursing header searchable if the POST response
@@ -81,6 +84,8 @@ function shared(h, items, mv, key) {
         Items: items.map((it, i) => ({
             MaterialDocumentLine: i + 1, GoodsMovementType: mv.GoodsMovementType, Material: it.Material,
             Plant: h.Plant, StorageLocation: h.StorageLocation, Quantity: it.Quantity, EntryUnit: it.BUOM,
+            IsBatchManagementRequired: batchManaged(it.IsBatchManagementRequired),
+            ...(it.Batch ? { Batch: it.Batch } : {}),
             CostCenter: h.CostCenter
         }))
     };

@@ -85,10 +85,10 @@
                 <Column width="15rem" hAlign="Center">
                   <Text text="{i18n>filterSapDoc}"/>
                 </Column>
-                <Column width="8rem" hAlign="Center">
+                <Column width="9rem" hAlign="Center">
                   <Text text="{i18n>colStatus}"/>
                 </Column>
-                <Column width="8rem" hAlign="Center">
+                <Column width="9rem" hAlign="Center">
                   <Text text="{i18n>sharedTransactionOpen}"/>
                 </Column>
                 <Column width="8rem" hAlign="Center">

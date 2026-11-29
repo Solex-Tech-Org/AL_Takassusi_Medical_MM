@@ -236,12 +236,14 @@ entity SharedConsumptionItems : cuid {
     Material                : String(40);
     ProductType             : String(20);
     MaterialDescription     : String(120);
+    IsBatchManagementRequired : Boolean default false;
     Quantity                : Qty;
     BUOM                    : String(10);
     Status                  : String(20); // Draft | Posting | Posted | Error | Blocked
     SAPMaterialDocument     : String(10);
     SAPMaterialDocumentYear : String(4);
     SAPMaterialDocumentItem : String(6);
+    BatchAllocationsJson    : LargeString;
     AvailableAfter          : Decimal(15, 3);
     Message                 : String(255);
 }

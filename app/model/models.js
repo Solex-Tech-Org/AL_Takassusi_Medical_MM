@@ -6,7 +6,7 @@ sap.ui.define(["sap/ui/model/json/JSONModel"], function (JSONModel) {
     };
     return {
         // شاشة سجل المعاملات (فلاتر Transaction ID / Date)
-        createSessionsModel: () => new JSONModel({ canClear: false }),
+        createSessionsModel: () => new JSONModel({ canClear: false, busy: false, Sessions: [], FilteredSessions: [] }),
         // صفحة اختيار الفترة (From / To)
         createPeriodModel: () => new JSONModel({ canClear: false, busy: false }),
         // صفحة الـ Filters + Cases
@@ -19,8 +19,9 @@ sap.ui.define(["sap/ui/model/json/JSONModel"], function (JSONModel) {
             TransactionLocked: false, PostingDate: localToday(), Hospital: "", Modality: "",
             CostCenter: "", ProfitCenter: "", Plant: "", StorageLocation: "",
             Hospitals: [], Modalities: [], Assignments: [], Transactions: [], FilteredTransactions: [],
-            TransactionFilter: "", PostingDateFilter: "", canClearSharedFilters: false,
-            Items: [], Suggestions: [],
+            TransactionFilter: "", PostingDateFilter: "", StatusFilter: "ALL", canClearSharedFilters: false,
+            Items: [], MaterialDialogResults: [], MaterialDialogSelected: [],
+            MaterialDialogMessage: "", MaterialDialogMessageType: "Information", MaterialDialogBusy: false,
             SelectedItemIDs: [], ErrorMessage: "", busy: false, ClientRequestId: crypto.randomUUID()
         })
     };

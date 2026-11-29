@@ -989,23 +989,14 @@ body {
   box-shadow: none !important;
 }
 .app-page .aamlFilterBar.aamlSearchBar {
-  grid-template-columns: minmax(0, 26rem) auto;
+  grid-template-columns: minmax(0, 32rem);
   justify-content: start;
   align-items: end;
   border-bottom: 1px solid #d1d5db;
 }
-.app-page .aamlFilterBar.aamlSearchBar .aamlFilterField .sapMSF,
-.app-page .aamlFilterBar.aamlSearchBar .aamlFilterButtons {
-  align-self: end;
-  height: 2rem !important;
-  margin: 0 !important;
-}
-.app-page .aamlFilterBar.aamlSearchBar .aamlFilterActions {
-  justify-self: start;
-}
 @media (max-width: 1100px) {
   .app-page .aamlFilterBar.aamlSearchBar {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .app-page .aamlFilterActions .aamlBtn.aamlBtnWide.sapMBtn {
@@ -3353,7 +3344,7 @@ html {
 .app-page.aamlSharedPage .aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable .sapMListTbl {
   table-layout: fixed !important;
   width: 100% !important;
-  min-width: 89rem !important;
+  min-width: 91rem !important;
 }
 .app-page.aamlSharedPage .aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable thead > tr > th,
 .app-page.aamlSharedPage .aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable tbody > tr > td {
@@ -3377,9 +3368,9 @@ html {
   align-items: center !important;
   justify-content: center !important;
   box-sizing: border-box !important;
-  width: 5.5rem !important;
-  min-width: 5.5rem !important;
-  max-width: 5.5rem !important;
+  width: 7rem !important;
+  min-width: 7rem !important;
+  max-width: 7rem !important;
   height: 1.5rem !important;
   min-height: 1.5rem !important;
   max-height: 1.5rem !important;
@@ -3496,9 +3487,9 @@ html {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  width: 5.5rem !important;
-  min-width: 5.5rem !important;
-  max-width: 5.5rem !important;
+  width: 7rem !important;
+  min-width: 7rem !important;
+  max-width: 7rem !important;
   height: 1.5rem !important;
   min-height: 1.5rem !important;
   max-height: 1.5rem !important;
@@ -3510,9 +3501,9 @@ html {
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
-  width: 5.5rem !important;
-  min-width: 5.5rem !important;
-  max-width: 5.5rem !important;
+  width: 7rem !important;
+  min-width: 7rem !important;
+  max-width: 7rem !important;
   height: 1.5rem !important;
   min-height: 1.5rem !important;
   padding: 0 0.55rem !important;
@@ -3622,3 +3613,50 @@ html {
   text-align: center !important;
   overflow: visible !important;
 }
+
+.aamlMaterialValueHelp {
+  box-sizing: border-box;
+  padding: 1rem 1.25rem 0.75rem;
+}
+.aamlMaterialValueHelp .aamlMaterialValueHelpHint {
+  display: block;
+  color: #64748b;
+  line-height: 1.4;
+}
+.aamlMaterialValueHelp .sapMListTblHeaderCell {
+  background: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+}
+.aamlMaterialValueHelp thead > tr > :first-child,
+.aamlMaterialValueHelp thead > tr > .sapMListTblSelCol,
+.aamlMaterialValueHelp .sapMListTblHeader .sapMListTblSelCol {
+  background-color: #f1f5f9 !important;
+  background-image: none !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+}
+.aamlMaterialValueHelp .sapMListTblHeaderCell .sapMText {
+  color: #334155;
+  font-weight: 600;
+}
+.aamlMaterialValueHelp .sapMListTblCell {
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
+  vertical-align: middle;
+}
+.aamlMaterialValueHelp .sapMLIBSelected .sapMListTblCell {
+  background: rgba(11, 92, 171, 0.1);
+}
+
+@media (max-width: 40rem) {
+  .aamlMaterialValueHelp {
+    padding: 0.75rem;
+  }
+}
+.app-page.aamlSharedPage .aamlStatus.aamlStatus.aamlStatus.aamlStatus.aamlSharedTransactionStatus.sapMObjStatus {
+  flex: 0 0 7.5rem !important;
+  width: 7.5rem !important;
+  min-width: 7.5rem !important;
+  max-width: 7.5rem !important;
+}
+
+/*# sourceMappingURL=style.css.map */

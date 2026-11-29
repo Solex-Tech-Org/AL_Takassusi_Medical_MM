@@ -1,9 +1,7 @@
-<mvc:View
-  controllerName="aaml.material.controller.SharedNursing"
+<mvc:View controllerName="aaml.material.controller.SharedNursing"
   xmlns:mvc="sap.ui.core.mvc"
   xmlns="sap.m"
-  xmlns:core="sap.ui.core"
-  displayBlock="true">
+  xmlns:core="sap.ui.core" displayBlock="true">
   <Page showHeader="false" enableScrolling="true" class="app-page aamlSharedPage" busy="{view>/busy}">
     <content>
       <VBox class="app-pad sapUiSizeCompact">
@@ -12,18 +10,15 @@
             <Title text="{i18n>sharedTitle}" level="H2" class="aamlPageTitle"/>
             <Text text="{i18n>sharedSubtitle}" class="aamlPageSubtitle"/>
           </VBox>
-          <Button text="{i18n>sharedBackToTransactions}" icon="sap-icon://nav-back"
-            type="Emphasized" press=".onBackToTransactions" class="aamlBtn aamlBtnGo"/>
+          <Button text="{i18n>sharedBackToTransactions}" icon="sap-icon://nav-back" type="Emphasized" press=".onBackToTransactions" class="aamlBtn aamlBtnGo"/>
         </HBox>
-        <MessageStrip class="sapUiSmallMarginBottom" text="{view>/ErrorMessage}" type="Error"
-          showIcon="true" visible="{= !!${view>/ErrorMessage} }"/>
+        <MessageStrip class="sapUiSmallMarginBottom" text="{view>/ErrorMessage}" type="Error" showIcon="true" visible="{= !!${view>/ErrorMessage} }"/>
         <VBox class="aamlSection aamlSectionFirst">
           <Toolbar class="aamlTableToolbar">
             <core:Icon src="sap-icon://document-text" class="aamlToolbarIcon"/>
             <Title text="{view>/TransactionNo}" level="H3"/>
             <ToolbarSpacer/>
-            <ObjectStatus text="{path: 'view>/TransactionStatus', formatter: '.formatter.sharedStatusText'}"
-              state="{path: 'view>/TransactionStatus', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlStatus"/>
+            <ObjectStatus text="{path: 'view>/TransactionStatus', formatter: '.formatter.sharedStatusText'}" state="{path: 'view>/TransactionStatus', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlStatus aamlSharedTransactionStatus"/>
           </Toolbar>
           <VBox class="aamlSection">
             <Toolbar class="aamlTableToolbar">
@@ -33,23 +28,17 @@
             <HBox wrap="Wrap" alignItems="End" class="aamlFilterBar aamlFormBar">
               <VBox class="aamlFilterField">
                 <Label text="{i18n>postingDate}" labelFor="sDate"/>
-                <DatePicker id="sDate" value="{view>/PostingDate}" valueFormat="yyyy-MM-dd"
-                  displayFormat="medium" change=".onPostingDateChange" width="100%"
-                  editable="{= !${view>/isExisting} }"/>
+                <DatePicker id="sDate" value="{view>/PostingDate}" valueFormat="yyyy-MM-dd" displayFormat="medium" change=".onPostingDateChange" width="100%" editable="{= !${view>/isExisting} }"/>
               </VBox>
               <VBox class="aamlFilterField">
                 <Label text="{i18n>filterHospital}" labelFor="sHospital"/>
-                <Select id="sHospital" selectedKey="{view>/Hospital}" forceSelection="false"
-                  change=".onHospitalChange" width="100%" items="{view>/Hospitals}"
-                  enabled="{= !${view>/isExisting} }">
+                <Select id="sHospital" selectedKey="{view>/Hospital}" forceSelection="false" change=".onHospitalChange" width="100%" items="{view>/Hospitals}" enabled="{= !${view>/isExisting} }">
                   <core:Item key="{view>key}" text="{view>text}"/>
                 </Select>
               </VBox>
               <VBox class="aamlFilterField">
                 <Label text="{i18n>filterModality}" labelFor="sModality"/>
-                <Select id="sModality" selectedKey="{view>/Modality}" forceSelection="false"
-                  change=".onModalityChange" width="100%" items="{view>/Modalities}"
-                  enabled="{= !${view>/isExisting} }">
+                <Select id="sModality" selectedKey="{view>/Modality}" forceSelection="false" change=".onModalityChange" width="100%" items="{view>/Modalities}" enabled="{= !${view>/isExisting} }">
                   <core:Item key="{view>key}" text="{view>text}"/>
                 </Select>
               </VBox>
@@ -68,32 +57,16 @@
               <core:Icon src="sap-icon://product" class="aamlToolbarIcon"/>
               <Title text="{i18n>sharedItemsTitle}" level="H3"/>
               <ToolbarSpacer/>
-              <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}"
-                press=".onRefreshStock"/>
+              <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefreshStock"/>
             </Toolbar>
             <HBox wrap="Wrap" alignItems="End" class="aamlFilterBar aamlSearchBar">
               <VBox class="aamlFilterField">
                 <Label text="{i18n>colMaterial}" labelFor="matSearch"/>
-                <SearchField id="matSearch" width="100%" placeholder="{i18n>materialSearch}"
-                  enabled="{= ${view>/Hospital} !== '' &amp;&amp; ${view>/Modality} !== '' &amp;&amp; !${view>/TransactionLocked} }"
-                  enableSuggestions="true" suggest=".onSuggest" search=".onAddMaterial"
-                  suggestionItems="{view>/Suggestions}">
-                  <suggestionItems>
-                    <SuggestionItem text="{view>Material}" description="{view>Description} ({view>BUOM})" key="{view>Material}"/>
-                  </suggestionItems>
-                </SearchField>
-              </VBox>
-              <VBox class="aamlFilterField aamlFilterActions">
-                <Label text="&#160;"/>
-                <Button text="{i18n>addMaterial}" icon="sap-icon://add" type="Emphasized"
-                  enabled="{= ${view>/Hospital} !== '' &amp;&amp; ${view>/Modality} !== '' &amp;&amp; !${view>/TransactionLocked} }"
-                  press=".onAddMaterial" class="aamlBtn aamlBtnGo aamlBtnWide"/>
+                <Input id="matSearch" width="100%" placeholder="{i18n>materialValueHelpOpenPlaceholder}" enabled="{= ${view>/Hospital} !== '' &amp;&amp; ${view>/Modality} !== '' &amp;&amp; !${view>/TransactionLocked} }" showValueHelp="true" valueHelpOnly="true" valueHelpRequest=".onOpenMaterialValueHelp"/>
               </VBox>
             </HBox>
             <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-              <Table id="sharedItemsTable" class="aamlTable aamlSharedItemsTable" width="100%" fixedLayout="true"
-                mode="MultiSelect" selectionChange=".onSelectionChange" items="{view>/Items}"
-                showSeparators="Inner" noDataText="{i18n>sharedEmpty}">
+              <Table id="sharedItemsTable" class="aamlTable aamlSharedItemsTable" width="100%" fixedLayout="true" mode="MultiSelect" selectionChange=".onSelectionChange" items="{view>/Items}" showSeparators="Inner" noDataText="{i18n>sharedEmpty}">
                 <columns>
                   <Column width="4rem" hAlign="Center" visible="{= !${view>/TransactionLocked} }">
                     <Text text="{i18n>colRemove}"/>
@@ -119,6 +92,9 @@
                   <Column width="8rem" hAlign="Center">
                     <Text text="{i18n>colAvailable}"/>
                   </Column>
+                  <Column width="18rem" hAlign="Center">
+                    <Text text="{i18n>colBatch}"/>
+                  </Column>
                   <Column width="9rem" hAlign="Center">
                     <Text text="{i18n>colEnterQty}"/>
                   </Column>
@@ -136,11 +112,8 @@
                   <ColumnListItem type="Inactive">
                     <cells>
                       <HBox justifyContent="Center" alignItems="Center" width="100%">
-                        <Button icon="sap-icon://delete" type="Transparent" tooltip="{i18n>colRemove}"
-                          visible="{= ${view>StatusCode} !== 'Posted' &amp;&amp; ${view>StatusCode} !== 'Blocked' &amp;&amp; ${view>StatusCode} !== 'Posting' }"
-                          press=".onRemove" class="aamlDeleteBtn"/>
-                        <core:Icon src="sap-icon://locked" tooltip="{i18n>sharedLineLocked}"
-                          visible="{= ${view>StatusCode} === 'Posted' || ${view>StatusCode} === 'Blocked' || ${view>StatusCode} === 'Posting' }"/>
+                        <Button icon="sap-icon://delete" type="Transparent" tooltip="{i18n>colRemove}" visible="{= ${view>StatusCode} !== 'Posted' &amp;&amp; ${view>StatusCode} !== 'Blocked' &amp;&amp; ${view>StatusCode} !== 'Posting' }" press=".onRemove" class="aamlDeleteBtn"/>
+                        <core:Icon src="sap-icon://locked" tooltip="{i18n>sharedLineLocked}" visible="{= ${view>StatusCode} === 'Posted' || ${view>StatusCode} === 'Blocked' || ${view>StatusCode} === 'Posting' }"/>
                       </HBox>
                       <Text text="{view>Material}"/>
                       <Text text="{view>ProductType}"/>
@@ -149,17 +122,13 @@
                       <Text text="{view>CostCenter}"/>
                       <Text text="{view>BUOM}"/>
                       <Text text="{view>Available}"/>
+                      <Text text="{view>BatchDetails}" class="aamlWrapFit"/>
                       <HBox justifyContent="Center" alignItems="Center" width="100%">
-                        <Input value="{view>Quantity}" type="Number" textAlign="Center" width="100%"
-                          visible="{= ${view>StatusCode} !== 'Posted' &amp;&amp; ${view>StatusCode} !== 'Blocked' &amp;&amp; ${view>StatusCode} !== 'Posting' }"
-                          editable="{= !${view>/TransactionLocked} }" change=".onQtyChange" class="aamlQtyInput"
-                          valueState="{view>QtyState}" valueStateText="{view>QtyStateText}"/>
-                        <Text text="{path: 'view>Quantity', formatter: '.formatter.sharedQuantity'}"
-                          visible="{= ${view>StatusCode} === 'Posted' || ${view>StatusCode} === 'Blocked' || ${view>StatusCode} === 'Posting' }"/>
+                        <Input value="{view>Quantity}" type="Number" textAlign="Center" width="100%" visible="{= ${view>StatusCode} !== 'Posted' &amp;&amp; ${view>StatusCode} !== 'Blocked' &amp;&amp; ${view>StatusCode} !== 'Posting' }" editable="{= !${view>/TransactionLocked} }" change=".onQtyChange" class="aamlQtyInput" valueState="{view>QtyState}" valueStateText="{view>QtyStateText}"/>
+                        <Text text="{path: 'view>Quantity', formatter: '.formatter.sharedQuantity'}" visible="{= ${view>StatusCode} === 'Posted' || ${view>StatusCode} === 'Blocked' || ${view>StatusCode} === 'Posting' }"/>
                       </HBox>
                       <Text text="{parts: [{path: 'view>SAPMaterialDocument'}, {path: 'view>SAPMaterialDocumentYear'}], formatter: '.formatter.sharedDocument'}"/>
-                      <ObjectStatus class="aamlStatus" text="{path: 'view>StatusCode', formatter: '.formatter.sharedStatusText'}"
-                        state="{path: 'view>StatusCode', formatter: '.formatter.sharedTransactionStatusState'}" visible="{= !!${view>StatusCode} }"/>
+                      <ObjectStatus class="aamlStatus" text="{path: 'view>StatusCode', formatter: '.formatter.sharedStatusText'}" state="{path: 'view>StatusCode', formatter: '.formatter.sharedTransactionStatusState'}" visible="{= !!${view>StatusCode} }"/>
                       <Text text="{view>StatusMessage}" class="aamlWrapFit"/>
                     </cells>
                   </ColumnListItem>
@@ -167,11 +136,8 @@
               </Table>
             </ScrollContainer>
             <HBox justifyContent="End" class="aamlCardFooter aamlFilterActions">
-              <Button text="{i18n>sharedSaveTransaction}" icon="sap-icon://save" type="Emphasized"
-                press=".onSaveTransaction" class="aamlBtn aamlBtnGo aamlBtnWide aamlBtnSave" enabled="{= !${view>/TransactionLocked} }"/>
-              <Button text="{i18n>sharedPostSelected}" icon="sap-icon://accept" type="Accept"
-                press=".onPostSelected" class="aamlBtn aamlBtnPost aamlBtnWide"
-                enabled="{= !${view>/TransactionLocked} }"/>
+              <Button text="{i18n>sharedSaveTransaction}" icon="sap-icon://save" type="Emphasized" press=".onSaveTransaction" class="aamlBtn aamlBtnGo aamlBtnWide aamlBtnSave" enabled="{= !${view>/TransactionLocked} }"/>
+              <Button text="{i18n>sharedPostSelected}" icon="sap-icon://accept" type="Accept" press=".onPostSelected" class="aamlBtn aamlBtnPost aamlBtnWide" enabled="{= !${view>/TransactionLocked} }"/>
             </HBox>
           </VBox>
         </VBox>

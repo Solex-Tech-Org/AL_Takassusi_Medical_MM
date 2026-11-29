@@ -1,0 +1,48 @@
+<core:FragmentDefinition xmlns="sap.m"
+  xmlns:core="sap.ui.core">
+  <Dialog id="materialValueHelpDialog" title="{i18n>materialValueHelpTitle}" contentWidth="64rem" stretchOnPhone="true">
+    <content>
+      <VBox width="100%" class="aamlMaterialValueHelp">
+        <Text text="{i18n>materialValueHelpHint}" class="aamlMaterialValueHelpHint sapUiSmallMarginBottom"/>
+        <SearchField id="materialValueHelpSearch" width="100%" placeholder="{i18n>materialValueHelpSearchPlaceholder}" search=".onMaterialValueHelpSearch" class="aamlMaterialValueHelpSearch sapUiSmallMarginBottom"/>
+        <MessageStrip text="{view>/MaterialDialogMessage}" type="{view>/MaterialDialogMessageType}" showIcon="true" visible="{= !!${view>/MaterialDialogMessage} }" class="sapUiSmallMarginBottom"/>
+        <Table id="materialValueHelpTable" width="100%" fixedLayout="true" mode="MultiSelect" selectionChange=".onMaterialValueHelpSelectionChange" items="{view>/MaterialDialogResults}" busy="{view>/MaterialDialogBusy}" growing="true" growingThreshold="100" sticky="ColumnHeaders" noDataText="{i18n>materialValueHelpNoData}" showSeparators="Inner">
+          <columns>
+            <Column width="12rem" hAlign="Center">
+              <Text text="{i18n>colMaterial}"/>
+            </Column>
+            <Column width="22rem" hAlign="Center">
+              <Text text="{i18n>colDescription}"/>
+            </Column>
+            <Column width="9rem" minScreenWidth="Tablet" demandPopin="true" hAlign="Center">
+              <Text text="{i18n>colProductType}"/>
+            </Column>
+            <Column width="7rem" minScreenWidth="Tablet" demandPopin="true" hAlign="Center">
+              <Text text="{i18n>colBuom}"/>
+            </Column>
+            <Column width="9rem" minScreenWidth="Tablet" demandPopin="true" hAlign="Center">
+              <Text text="{i18n>colAvailable}"/>
+            </Column>
+          </columns>
+          <items>
+            <ColumnListItem type="Inactive">
+              <cells>
+                <Text text="{view>Material}"/>
+                <Text text="{view>Description}" wrapping="true"/>
+                <Text text="{view>ProductType}"/>
+                <Text text="{view>BUOM}"/>
+                <Text text="{view>Available}"/>
+              </cells>
+            </ColumnListItem>
+          </items>
+        </Table>
+      </VBox>
+    </content>
+    <beginButton>
+      <Button text="{i18n>materialValueHelpSelect}" type="Emphasized" enabled="{= ${view>/MaterialDialogSelected}.length > 0 }" press=".onMaterialValueHelpConfirm"/>
+    </beginButton>
+    <endButton>
+      <Button text="{i18n>materialValueHelpCancel}" press=".onMaterialValueHelpCancel"/>
+    </endButton>
+  </Dialog>
+</core:FragmentDefinition>
