@@ -1,5 +1,5 @@
 html {
-  font-size: 68% !important;
+  font-size: 70% !important;
 }
 
 html,
@@ -2791,6 +2791,21 @@ html {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.app-page .aamlFilterBar.aamlFilter3 {
+  width: 100%;
+  box-sizing: border-box;
+  grid-template-columns: minmax(14rem, 1.2fr) minmax(14rem, 1.2fr) minmax(13rem, 1fr) auto;
+}
+@media (max-width: 1100px) {
+  .app-page .aamlFilterBar.aamlFilter3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .app-page .aamlFilterBar.aamlFilter3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .app-page .aamlPageHeader .aamlBtn.aamlBtnGo.sapMBtn:focus:not(:hover):not(:active) .sapMBtnInner,
 .app-page .aamlPageHeader .aamlBtn.aamlBtnGo.sapMBtn .sapMBtnInner:focus:not(:hover):not(:active) {
   background: #0b5cab !important;
@@ -3607,5 +3622,3 @@ html {
   text-align: center !important;
   overflow: visible !important;
 }
-
-/*# sourceMappingURL=style.css.map */

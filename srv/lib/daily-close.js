@@ -10,6 +10,7 @@ const { OPEN } = require('./case-consumption');
 const E = () => cds.entities('aaml.mc');
 const cfg = () => cds.env.aaml || {};
 const NUCLEAR = ['NuclearLiquid', 'NuclearPowder'];
+const codeOf = (row, association, foreignKey) => row?.[foreignKey] ?? row?.[association] ?? null;
 const closeResult = (c, message) => ({
   DailyCloseId: c?.ID, ServiceDate: c?.ServiceDate, Version: c?.Version, Status: c?.Status,
   Message: message ?? c?.ErrorMessage, SAPMaterialDocument: c?.SAPMaterialDocument, SAPMaterialDocumentYear: c?.SAPMaterialDocumentYear
@@ -34,6 +35,15 @@ async function computeWaste(serviceDate) {
   }
   const lines = [];
   for (const g of groups.values()) {
+    // Every request contributing to one source-batch calculation must use the
+    // same nuclear model, material class and vial activity capacity.
+    const maxValues = new Set(g.items.map(i => Number(i.row.MaximumMciPerVial)));
+    const materialClasses = new Set(g.items.map(i => i.row.MaterialClass));
+    const nuclearModels = new Set(g.items.map(i => i.row.NuclearModel));
+    if (maxValues.size !== 1 || !Number.isFinite([...maxValues][0]) || [...maxValues][0] <= 0)
+      throw new Error(`Batch ${g.batch}: conflicting or invalid MaximumMciPerVial values for material ${g.row.Material}`);
+    if (materialClasses.size !== 1 || nuclearModels.size !== 1)
+      throw new Error(`Batch ${g.batch}: conflicting NuclearModel or MaterialClass values for material ${g.row.Material}`);
     const max = Number(g.row.MaximumMciPerVial);
     const totalMci = calc.r(g.items.reduce((sum, item) => sum + (item.mci > 0 ? item.mci : item.vials * max), 0));
     const actualVials = calc.r(totalMci / max);
@@ -103,8 +113,10 @@ async function executeDailyClose(serviceDate) {
   await INSERT.into(DailyCloses).entries(close);
   if (!lines.length) return closeResult(close, 'No waste to post');
   await INSERT.into(WasteAllocations).entries(lines.map(l => ({
-    DailyClose_ID: ID, Request_ID: l.row.ID, CaseId: l.row.CaseId, Hospital: l.row.Hospital,
-    Modality: l.row.Modality, Material: l.Material, Plant: l.row.Plant, StorageLocation: l.row.StorageLocation, Batch: l.Batch, NuclearModel: l.NuclearModel,
+    DailyClose_ID: ID, Request_ID: l.row.ID, CaseId: l.row.CaseId,
+    Hospital_Code: codeOf(l.row, 'Hospital', 'Hospital_Code'),
+    Modality_Code: codeOf(l.row, 'Modality', 'Modality_Code'),
+    Material: l.Material, Plant: l.row.Plant, StorageLocation: l.row.StorageLocation, Batch: l.Batch, NuclearModel: l.NuclearModel,
     ReceivedOrOpenedVials: l.OpenedOrReceivedVials, ActualVials: l.ActualVials, WasteVials: l.WasteVials, WasteMci: l.WasteMci, AllocationShare: l.AllocationShare,
     PrimaryDocumentReference: l.row.PrimaryDocumentReference, Status: 'Pending'
   })));
@@ -128,6 +140,8 @@ async function postWaste(close) {
     await INSERT.into(PostingLogs).entries({ DailyClose_ID: close.ID, Scenario: 'NuclearWaste', IdempotencyKey: close.IdempotencyKey, Outcome: outcome, Message: msg.slice(0, 500) });
     return closeResult({ ...close, Status: 'Error' }, msg);
   };
+  if (!allocs.length)
+    return fail('No WasteAllocations are linked to this DailyClose. SAP posting was not attempted; verify database relationships before retrying.', 'BusinessError');
   if (remotePostingEnabled('NuclearWaste') && /^DEMO/i.test(String(mv?.GoodsMovementType || '')))
     bad.push({ code: 'MOVEMENT_TYPE_PLACEHOLDER', message: 'Configure the SAP-approved goods-movement type before remote posting' });
   if (bad.length) return fail(V.msg(bad), 'BusinessError');

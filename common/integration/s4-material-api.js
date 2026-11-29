@@ -387,9 +387,11 @@ class RemoteS4MaterialApi {
                 const caseId = item.CaseId ?? payload.CaseId;
                 const hospital = item.Hospital ?? payload.Hospital;
                 const modality = item.Modality ?? payload.Modality;
+                const scanType = item.ScanType ?? payload.ScanType;
                 if (caseId) row.CaseId = caseId;
                 if (hospital) row.Hospital = hospital;
                 if (modality) row.Modality = modality;
+                if (scanType) row.ScanType = scanType;
                 return row;
             })
         };
@@ -417,7 +419,7 @@ class RemoteS4MaterialApi {
                         QuantityInEntryUnit: String(item.Quantity),
                         EntryUnit: item.EntryUnit
                     };
-                    const costCenter = item.CostCenter ?? payload.CostCenter;
+                    const costCenter = String(item.CostCenter || '').trim();
                     if (costCenter) row.CostCenter = costCenter;
                     return row;
                 })
@@ -769,18 +771,6 @@ class RemoteS4MaterialApi {
         return this._findResultByCaseId(caseId);
     }
 
-    async reverseMaterialDocument({ MaterialDocument, MaterialDocumentYear }) {
-        const api = await cds.connect.to(SERVICES.document);
-        const path = `/Cancel?MaterialDocumentYear='${escapeOData(MaterialDocumentYear)}'&MaterialDocument='${escapeOData(MaterialDocument)}'`;
-        const response = await api.send('POST', path, {}, { accept: 'application/json', 'content-type': 'application/json' });
-        const result = resultOf(response);
-        return {
-            success: !!(result.ReversalMaterialDocument || result.MaterialDocument),
-            MaterialDocument: result.ReversalMaterialDocument || result.MaterialDocument,
-            MaterialDocumentYear: result.ReversalMaterialDocumentYear || result.MaterialDocumentYear,
-            Message: result.Message || 'SAP material document cancelled'
-        };
-    }
 }
 
 class MockS4MaterialApi {
@@ -837,18 +827,6 @@ class MockS4MaterialApi {
         return result;
     }
 
-    async reverseMaterialDocument(payload) {
-        const key = payload.IdempotencyKey;
-        if (this.byKey.has(key)) return this.byKey.get(key);
-        const result = {
-            success: true,
-            MaterialDocument: String(++this.seq),
-            MaterialDocumentYear: this.year,
-            Message: 'Mock reversal successful'
-        };
-        this.byKey.set(key, result);
-        return result;
-    }
 }
 
 class ConfiguredS4MaterialApi {
@@ -906,9 +884,6 @@ class ConfiguredS4MaterialApi {
         return this._writer(payload.PostingScenario).postMaterialDocument(payload);
     }
 
-    reverseMaterialDocument(payload) {
-        return this._writer(payload.PostingScenario).reverseMaterialDocument(payload);
-    }
 }
 
 let instance;

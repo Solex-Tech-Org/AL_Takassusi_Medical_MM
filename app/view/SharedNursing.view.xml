@@ -1,23 +1,19 @@
-<mvc:View
-  controllerName="aaml.material.controller.SharedNursing"
+<mvc:View controllerName="aaml.material.controller.SharedNursing"
   xmlns:mvc="sap.ui.core.mvc"
   xmlns="sap.m"
-  xmlns:core="sap.ui.core"
-  displayBlock="true">
+  xmlns:core="sap.ui.core" displayBlock="true">
   <Page showHeader="false" enableScrolling="true" class="app-page aamlSharedPage" busy="{view>/busy}">
     <content>
       <VBox class="app-pad sapUiSizeCompact">
         <Title text="{i18n>sharedTitle}" level="H2" class="aamlPageTitle"/>
         <Text text="{i18n>sharedSubtitle}" class="aamlPageSubtitle"/>
-        <MessageStrip class="sapUiSmallMarginBottom" text="{view>/ErrorMessage}" type="Error"
-          showIcon="true" visible="{= !!${view>/ErrorMessage} }"/>
+        <MessageStrip class="sapUiSmallMarginBottom" text="{view>/ErrorMessage}" type="Error" showIcon="true" visible="{= !!${view>/ErrorMessage} }"/>
         <VBox class="aamlSection aamlSectionFirst">
           <HBox alignItems="End" class="aamlFilterBar aamlCreateBar">
             <VBox class="aamlFilterField aamlFilterActions">
               <Label text="&#160;"/>
               <HBox class="aamlFilterButtons">
-                <Button text="{i18n>sharedNewTransaction}" icon="sap-icon://add" type="Emphasized"
-                  press=".onNewTransaction" class="aamlBtn aamlBtnGo"/>
+                <Button text="{i18n>sharedNewTransaction}" icon="sap-icon://add" type="Emphasized" press=".onNewTransaction" class="aamlBtn aamlBtnGo"/>
               </HBox>
             </VBox>
           </HBox>
@@ -27,27 +23,33 @@
             <core:Icon src="sap-icon://filter" class="aamlToolbarIcon"/>
             <Title text="{i18n>filters}" level="H3"/>
           </Toolbar>
-          <HBox wrap="Wrap" alignItems="End" class="aamlFilterBar aamlFilter2">
+          <HBox width="100%" wrap="Wrap" alignItems="End" class="aamlFilterBar aamlFilter3">
             <VBox class="aamlFilterField">
               <Label text="{i18n>colSessionId}" labelFor="sharedFilterTransactionNo"/>
-              <Input id="sharedFilterTransactionNo" value="{view>/TransactionFilter}"
-                placeholder="{i18n>sharedFilterTransactionPlaceholder}" width="100%"
-                liveChange=".onSharedFilterInput" submit=".onSearchTransactions"/>
+              <Input id="sharedFilterTransactionNo" value="{view>/TransactionFilter}" placeholder="{i18n>sharedFilterTransactionPlaceholder}" width="100%" liveChange=".onSharedFilterInput" submit=".onSearchTransactions"/>
             </VBox>
             <VBox class="aamlFilterField">
               <Label text="{i18n>postingDate}" labelFor="sharedFilterPostingDate"/>
-              <DatePicker id="sharedFilterPostingDate" value="{view>/PostingDateFilter}"
-                valueFormat="yyyy-MM-dd" displayFormat="medium" width="100%"
-                placeholder="{i18n>sharedFilterDatePlaceholder}" change=".onSharedFilterInput"/>
+              <DatePicker id="sharedFilterPostingDate" value="{view>/PostingDateFilter}" valueFormat="yyyy-MM-dd" displayFormat="medium" width="100%" placeholder="{i18n>sharedFilterDatePlaceholder}" change=".onSharedFilterInput"/>
+            </VBox>
+            <VBox class="aamlFilterField">
+              <Label text="{i18n>filterStatus}" labelFor="sharedFilterStatus"/>
+              <Select id="sharedFilterStatus" selectedKey="{view>/StatusFilter}" width="100%" change=".onSharedFilterInput">
+                <core:Item key="ALL" text="{i18n>filterAll}"/>
+                <core:Item key="Draft" text="Draft"/>
+                <core:Item key="Ready" text="{i18n>statusReady}"/>
+                <core:Item key="Error" text="Error"/>
+                <core:Item key="Blocked" text="{i18n>statusBlocked}"/>
+                <core:Item key="Posting" text="Posting"/>
+                <core:Item key="PartiallyPosted" text="Partially Posted"/>
+                <core:Item key="Posted" text="{i18n>statusPosted}"/>
+              </Select>
             </VBox>
             <VBox class="aamlFilterField aamlFilterActions">
               <Label text="&#160;"/>
               <HBox class="aamlFilterButtons">
-                <Button text="{i18n>go}" icon="sap-icon://search" type="Emphasized"
-                  press=".onSearchTransactions" class="aamlBtn aamlBtnGo"/>
-                <Button text="{i18n>clear}" icon="sap-icon://clear-filter" type="Default"
-                  enabled="{view>/canClearSharedFilters}" press=".onClearSharedFilters"
-                  class="aamlBtn aamlBtnClear"/>
+                <Button text="{i18n>go}" icon="sap-icon://search" type="Emphasized" press=".onSearchTransactions" class="aamlBtn aamlBtnGo"/>
+                <Button text="{i18n>clear}" icon="sap-icon://clear-filter" type="Default" enabled="{view>/canClearSharedFilters}" press=".onClearSharedFilters" class="aamlBtn aamlBtnClear"/>
               </HBox>
             </VBox>
           </HBox>
@@ -57,12 +59,10 @@
             <core:Icon src="sap-icon://history" class="aamlToolbarIcon"/>
             <Title id="sharedTransactionsTitle" text="{i18n>sharedOverviewTitle}" level="H3"/>
             <ToolbarSpacer/>
-            <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}"
-              press=".onRefreshTransactions"/>
+            <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefreshTransactions"/>
           </Toolbar>
           <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-            <Table id="sharedTransactionsTable" class="aamlTable aamlSharedTransactionsTable" width="100%" fixedLayout="true"
-              items="{view>/FilteredTransactions}" showSeparators="Inner" noDataText="{i18n>sharedNoTransactions}">
+            <Table id="sharedTransactionsTable" class="aamlTable aamlSharedTransactionsTable" width="100%" fixedLayout="true" items="{view>/FilteredTransactions}" showSeparators="Inner" noDataText="{i18n>sharedNoTransactions}">
               <columns>
                 <Column width="10rem" hAlign="Center">
                   <Text text="{i18n>sharedTransactionNo}"/>
@@ -105,13 +105,9 @@
                     <Text text="{parts: [{path: 'view>Plant'}, {path: 'view>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
                     <Text text="{parts: [{path: 'view>PostedItems'}, {path: 'view>TotalItems'}], formatter: '.formatter.sharedItemCount'}"/>
                     <Text text="{view>SAPDocuments}"/>
-                    <ObjectStatus text="{path: 'view>Status', formatter: '.formatter.sharedStatusText'}"
-                      state="{path: 'view>Status', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlSharedOverviewStatus"/>
-                    <Button text="{i18n>sharedTransactionOpen}" type="Transparent" press=".onOpenTransaction"
-                      class="aamlSharedOpenBtn"/>
-                    <Button icon="sap-icon://delete" type="Transparent"
-                      tooltip="{i18n>sharedDelete}" enabled="{view>CanDelete}"
-                      press=".onDeleteTransaction" class="aamlDeleteSessionButton"/>
+                    <ObjectStatus text="{path: 'view>Status', formatter: '.formatter.sharedStatusText'}" state="{path: 'view>Status', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlSharedOverviewStatus"/>
+                    <Button text="{i18n>sharedTransactionOpen}" type="Transparent" press=".onOpenTransaction" class="aamlSharedOpenBtn"/>
+                    <Button icon="sap-icon://delete" type="Transparent" tooltip="{i18n>sharedDelete}" enabled="{view>CanDelete}" press=".onDeleteTransaction" class="aamlDeleteSessionButton"/>
                   </cells>
                 </ColumnListItem>
               </items>

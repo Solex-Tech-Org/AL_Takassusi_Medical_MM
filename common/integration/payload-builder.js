@@ -63,7 +63,7 @@ function wastePosting(close, allocs, mv, key, postingDate) {
         Items: allocs.map((a, i) => ({
             MaterialDocumentLine: i + 1, GoodsMovementType: mv.GoodsMovementType, Material: a.Material,
             Plant: a.Plant, StorageLocation: a.StorageLocation, Quantity: a.WasteVials, EntryUnit: 'VIL', Batch: a.Batch,
-            CaseId: a.CaseId, Hospital: a.Hospital, Modality: a.Modality,
+            CaseId: a.CaseId, Hospital: a.Hospital_Code ?? a.Hospital, Modality: a.Modality_Code ?? a.Modality,
             PrimaryDocumentReference: a.PrimaryDocumentReference, AllocationShare: a.AllocationShare
         }))
     };

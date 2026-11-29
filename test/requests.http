@@ -48,6 +48,9 @@ Authorization: {{auth}}
 GET {{host}}/ModalityProfitCenterMappings
 Authorization: {{auth}}
 
+### DailyCloses
+GET {{baseUrl}}/odata/v4/quality/MaterialConsumptionService/DailyCloses?$select=ID,ServiceDate,Status,WasteVials,SAPMaterialDocument,SAPMaterialDocumentYear
+Authorization: {{auth}}
 
 ### Modality Profit Center Mapping: create a test mapping
 # Change ProfitCenter if this key pair already exists.

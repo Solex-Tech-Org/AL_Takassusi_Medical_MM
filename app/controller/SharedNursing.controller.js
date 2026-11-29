@@ -10,6 +10,7 @@ sap.ui.define([
     const SNAPSHOT_UNAVAILABLE = "—";
     const rowsFrom = result => Array.isArray(result) ? result : (result && (result.value || result.Items)) || [];
     const isLockedStatus = status => ["Posted", "Posting", "Blocked"].includes(String(status || ""));
+    const isAllStatus = value => !String(value || "").trim() || String(value).trim().toUpperCase() === "ALL";
 
     return BaseController.extend("aaml.material.controller.SharedNursing", {
         formatter: formatter,
@@ -18,6 +19,7 @@ sap.ui.define([
             const component = this.getOwnerComponent();
             const vm = component.getModel("sharedNursing") || models.createSharedModel();
             if (!component.getModel("sharedNursing")) component.setModel(vm, "sharedNursing");
+            if (!vm.getProperty("/StatusFilter")) vm.setProperty("/StatusFilter", "ALL");
             this.getView().setModel(vm, "view");
             this._assignmentRequest = 0;
             const field = this.byId("matSearch");
@@ -106,12 +108,19 @@ sap.ui.define([
             const vm = this._vm();
             const transactionFilter = (this.byId("sharedFilterTransactionNo").getValue() || "").trim();
             const postingDateFilter = this.byId("sharedFilterPostingDate").getValue() || "";
+            const statusFilter = this.byId("sharedFilterStatus").getSelectedKey() || "ALL";
             vm.setProperty("/TransactionFilter", transactionFilter);
             vm.setProperty("/PostingDateFilter", postingDateFilter);
-            vm.setProperty("/canClearSharedFilters", !!(transactionFilter || postingDateFilter));
+            vm.setProperty("/StatusFilter", statusFilter);
+            vm.setProperty("/canClearSharedFilters", !!(transactionFilter || postingDateFilter || !isAllStatus(statusFilter)));
         },
 
         onSearchTransactions: function () {
+            this.onSharedFilterInput();
+            this._applyTransactionFilters();
+        },
+
+        onSharedStatusChange: function () {
             this.onSharedFilterInput();
             this._applyTransactionFilters();
         },
@@ -120,12 +129,14 @@ sap.ui.define([
             const vm = this._vm();
             const transactionFilter = String(vm.getProperty("/TransactionFilter") || "").trim().toLowerCase();
             const postingDateFilter = String(vm.getProperty("/PostingDateFilter") || "").slice(0, 10);
+            const statusFilter = String(vm.getProperty("/StatusFilter") || "ALL");
             const transactions = vm.getProperty("/Transactions") || [];
             const filtered = transactions.filter(row => {
                 const searchableID = `${row.TransactionNo || ""} ${row.ID || ""}`.toLowerCase();
                 const postingDate = String(row.PostingDate || "").slice(0, 10);
                 return (!transactionFilter || searchableID.includes(transactionFilter))
-                    && (!postingDateFilter || postingDate === postingDateFilter);
+                    && (!postingDateFilter || postingDate === postingDateFilter)
+                    && (isAllStatus(statusFilter) || String(row.Status || "") === statusFilter);
             });
             vm.setProperty("/FilteredTransactions", filtered);
             const title = this.byId("sharedTransactionsTitle");
@@ -135,6 +146,7 @@ sap.ui.define([
         onClearSharedFilters: function (event) {
             this.byId("sharedFilterTransactionNo").setValue("");
             this.byId("sharedFilterPostingDate").setValue("");
+            this.byId("sharedFilterStatus").setSelectedKey("ALL");
             this.onSharedFilterInput();
             this._applyTransactionFilters();
             const dom = event.getSource().getDomRef();

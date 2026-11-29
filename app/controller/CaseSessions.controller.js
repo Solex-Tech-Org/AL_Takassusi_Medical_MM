@@ -1,16 +1,21 @@
 sap.ui.define([
     "aaml/material/controller/BaseController", "aaml/material/model/formatter", "aaml/material/model/models",
-    "sap/ui/model/Filter", "sap/ui/model/FilterOperator", "sap/m/MessageBox", "sap/m/MessageToast"
-], function (BaseController, formatter, models, Filter, FO, MessageBox, MessageToast) {
+    "sap/m/MessageBox", "sap/m/MessageToast"
+], function (BaseController, formatter, models, MessageBox, MessageToast) {
     "use strict";
+
+    const isAllStatus = value => !String(value || "").trim() || String(value).trim().toUpperCase() === "ALL";
 
     return BaseController.extend("aaml.material.controller.CaseSessions", {
         formatter: formatter,
 
         onInit: function () {
             this.getView().setModel(models.createSessionsModel(), "view");
-            // الأرقام (Total / Posted / Remaining) بتتغيّر بعد الـ Post، فبنرفرش الجدول كل ما الصفحة تتعرض
-            this.refreshOnRoute(["home", "caseSessions"]);
+            const router = this.getOwnerComponent().getRouter();
+            ["home", "caseSessions"].forEach(name => {
+                const route = router.getRoute(name);
+                if (route) route.attachPatternMatched(this._loadSessions, this);
+            });
         },
 
         /** Create: بيفتح صفحة Consumption period (From / To). */
@@ -336,13 +341,13 @@ sap.ui.define([
 
         /** الضغط على معاملة سابقة: بيفتح Cases بتاعة نفس الفترة (اللي لسه ما اتعملهاش Post). */
         onSessionPress: function (oEvent) {
-            const id = oEvent.getSource().getBindingContext().getProperty("ID");
+            const id = oEvent.getSource().getBindingContext("view").getProperty("ID");
             this.getOwnerComponent().getRouter().navTo("caseConsumption", { id: id });
         },
 
         /** Delete a period and its unposted cases after an explicit confirmation. */
         onDeleteSession: function (oEvent) {
-            const session = oEvent.getSource().getBindingContext().getObject();
+            const session = oEvent.getSource().getBindingContext("view").getObject();
             if (Number(session.PostedCases || 0) > 0) {
                 return MessageBox.error(this.getText("deleteSessionBlocked"));
             }
@@ -365,8 +370,7 @@ sap.ui.define([
             try {
                 const result = await this.callAction("deleteSession", { ID: session.ID });
                 MessageToast.show(this.getText("deleteSessionSuccess", [result.SessionNo, result.DeletedCases]));
-                const binding = this.byId("sessionsTable").getBinding("items");
-                if (binding) { binding.refresh(); }
+                await this._loadSessions();
             } catch (e) {
                 this.showError(e);
             } finally {
@@ -374,32 +378,62 @@ sap.ui.define([
             }
         },
 
-        /* ---------------- Filters: Transaction ID + تاريخ ---------------- */
+        /* ---------------- Filters: Transaction ID + Date + Status ---------------- */
 
         /** Clear يتفعّل لو أي فلتر فيه قيمة. */
         onFilterInput: function () {
-            const has = !!(this.byId("fSessionNo").getValue() || "").trim() || !!this.byId("fDate").getValue();
+            const status = this.byId("fSessionStatus").getSelectedKey() || "ALL";
+            const has = !!(this.byId("fSessionNo").getValue() || "").trim()
+                || !!this.byId("fDate").getValue() || !isAllStatus(status);
             this.getView().getModel("view").setProperty("/canClear", has);
         },
 
-        /** Go / Enter: الـ ID بـ Contains (مش حساس لحالة الحروف)، والتاريخ بيجيب أي معاملة فترتها بتشمل اليوم ده. */
-        onSearch: function () {
-            const filters = [];
-            const no = (this.byId("fSessionNo").getValue() || "").trim();
-            const date = this.byId("fDate").getValue();
-            if (no) { filters.push(new Filter({ path: "SessionNo", operator: FO.Contains, value1: no, caseSensitive: false })); }
-            if (date) {
-                filters.push(new Filter("DateFrom", FO.LE, date));
-                filters.push(new Filter("DateTo", FO.GE, date));
+        /** Apply the status selection immediately so choosing All restores every matching transaction. */
+        onStatusChange: function () {
+            this.onFilterInput();
+            this.onSearch();
+        },
+
+        /** Fetch rows with their calculated status, then filter locally because SessionStatus is virtual in CDS. */
+        _loadSessions: async function () {
+            const vm = this.getView().getModel("view");
+            vm.setProperty("/busy", true);
+            try {
+                const sessions = await this._readAll(this.getODataModel(), "/CaseSessions",
+                    "ID,SessionNo,DateFrom,DateTo,createdAt,TotalCases,PostedCases,RemainingCases,SessionStatus");
+                sessions.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+                vm.setProperty("/Sessions", sessions);
+                this.onSearch();
+            } catch (e) {
+                this.showError(e);
+            } finally {
+                vm.setProperty("/busy", false);
             }
-            const binding = this.byId("sessionsTable").getBinding("items");
-            if (binding) { binding.filter(filters.length ? new Filter({ filters: filters, and: true }) : []); }
+        },
+
+        /** Go / Enter filters by transaction number, overlapping date, and calculated status. */
+        onSearch: function () {
+            const no = String(this.byId("fSessionNo").getValue() || "").trim().toLowerCase();
+            const date = this.byId("fDate").getValue() || "";
+            const status = this.byId("fSessionStatus").getSelectedKey() || "ALL";
+            const sessions = this.getView().getModel("view").getProperty("/Sessions") || [];
+            const filtered = sessions.filter(session => {
+                const matchesNo = !no || String(session.SessionNo || "").toLowerCase().includes(no);
+                const from = String(session.DateFrom || "").slice(0, 10);
+                const to = String(session.DateTo || "").slice(0, 10);
+                const matchesDate = !date || (from <= date && to >= date);
+                return matchesNo && matchesDate && (isAllStatus(status) || session.SessionStatus === status);
+            });
+            const vm = this.getView().getModel("view");
+            vm.setProperty("/FilteredSessions", filtered);
+            this.byId("sessionsTitle").setText(`${this.getText("sessionsTitle")} (${filtered.length})`);
         },
 
         /** Clear: بيمسح الفلاتر ويرجّع كل المعاملات، وبيشيل الـ focus من الزرار. */
         onClearFilters: function (oEvent) {
             this.byId("fSessionNo").setValue("");
             this.byId("fDate").setValue("");
+            this.byId("fSessionStatus").setSelectedKey("ALL");
             this.onFilterInput();
             this.onSearch();
             const dom = oEvent.getSource().getDomRef();
@@ -409,12 +443,11 @@ sap.ui.define([
         },
 
         onRefresh: function () {
-            const binding = this.byId("sessionsTable").getBinding("items");
-            if (binding) { binding.refresh(); }
+            this._loadSessions();
         },
 
         onTableUpdated: function (oEvent) {
-            const total = oEvent.getParameter("total");
+            const total = oEvent.getParameter("total") ?? (this.getView().getModel("view").getProperty("/FilteredSessions") || []).length;
             this.byId("sessionsTitle").setText(`${this.getText("sessionsTitle")} (${total != null ? total : 0})`);
         }
     });

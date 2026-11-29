@@ -31,8 +31,10 @@ const toCodeFields = row => {
     if (Object.prototype.hasOwnProperty.call(row, 'Modality')) fields.Modality_Code = Modality || null;
     return fields;
 };
-const result = (row, message) => ({ ID: row.ID, CaseId: row.CaseId, Status: row.Status, Message: message ?? row.ErrorMessage,
-    SAPMaterialDocument: row.SAPMaterialDocument, SAPMaterialDocumentYear: row.SAPMaterialDocumentYear, SAPMaterialDocumentItem: row.SAPMaterialDocumentItem });
+const result = (row, message) => ({
+    ID: row.ID, CaseId: row.CaseId, Status: row.Status, Message: message ?? row.ErrorMessage,
+    SAPMaterialDocument: row.SAPMaterialDocument, SAPMaterialDocumentYear: row.SAPMaterialDocumentYear, SAPMaterialDocumentItem: row.SAPMaterialDocumentItem
+});
 const serviceDateKey = value => value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10);
 const isNuclearCase = row => row?.PostingScenario === 'NuclearConsumption'
     || ['NuclearLiquid', 'NuclearPowder'].includes(row?.MaterialClass);
@@ -97,9 +99,11 @@ async function receiveFromRis(rows, req) {
                 continue;
             }
             if (existing.Status === 'Posted') {
-                await INSERT.into(ValidationEvents).entries({ Request_ID: existing.ID, Source: 'RIS', Code: 'CHANGE_AFTER_POST',
-                    Message: 'Change/cancel received after posting - reverse the posted document first' });
-                out.push(result(existing, 'Already posted - reversal required before change/cancel'));
+                await INSERT.into(ValidationEvents).entries({
+                    Request_ID: existing.ID, Source: 'RIS', Code: 'CHANGE_AFTER_POST',
+                    Message: 'Change received after posting - posted case data is read-only'
+                });
+                out.push(result(existing, 'Already posted - case data is read-only'));
                 continue;
             }
             id = existing.ID;
@@ -109,17 +113,16 @@ async function receiveFromRis(rows, req) {
                 out.push(result({ ...existing, Status: 'Excluded' }));
                 continue;
             }
-            const reopen = existing.Status === 'Reversed'
-                ? { Status: 'Received', ErrorMessage: null, PostingVersion: existing.PostingVersion + 1,
-                    SAPMaterialDocument: null, SAPMaterialDocumentYear: null, SAPMaterialDocumentItem: null, IdempotencyKey: null }
-                : { Status: 'Received', ErrorMessage: null, IdempotencyKey: null };
+            const reopen = { Status: 'Received', ErrorMessage: null, IdempotencyKey: null };
             await UPDATE(ConsumptionRequests, id).with({ ...toCodeFields(row), ...reopen });
         } else {
             const mandatory = V.waitingRow({ ...row, Status: 'Received' });
             id = cds.utils.uuid();
-            await INSERT.into(ConsumptionRequests).entries({ ID: id, ...toCodeFields(row), Status: 'Received',
+            await INSERT.into(ConsumptionRequests).entries({
+                ID: id, ...toCodeFields(row), Status: 'Received',
                 CorrelationId: row.CorrelationId || id, ExternalDocumentId: externalDocumentIdFor(row),
-                ErrorMessage: V.msg(mandatory) || null });
+                ErrorMessage: V.msg(mandatory) || null
+            });
         }
         for (const event of events) await INSERT.into(ValidationEvents).entries({ Request_ID: id, ...event });
         out.push(result(await prepareRow(id)));
@@ -150,8 +153,10 @@ async function reservedBatchQuantities(row, batches) {
 }
 
 async function reservedMaterialQuantity(row) {
-    const rows = await SELECT.from(E().ConsumptionRequests).where({ Material: row.Material,
-        Plant: row.Plant, StorageLocation: row.StorageLocation, Status: { in: OPEN } });
+    const rows = await SELECT.from(E().ConsumptionRequests).where({
+        Material: row.Material,
+        Plant: row.Plant, StorageLocation: row.StorageLocation, Status: { in: OPEN }
+    });
     return rows.filter(other => other.ID !== row.ID).reduce((sum, other) => sum + Number(other.PostingQuantity || 0), 0);
 }
 
@@ -244,12 +249,16 @@ async function prepareRow(id) {
                 upd.PostingUnit = product.BaseUnit;
             }
             if (det.location && product && upd.PostingQuantity > 0) {
-                const where = { material: det.material, plant: det.location.Plant, storageLocation: det.location.StorageLocation,
-                    serviceDate: row.ServiceDate };
+                const where = {
+                    material: det.material, plant: det.location.Plant, storageLocation: det.location.StorageLocation,
+                    serviceDate: row.ServiceDate
+                };
                 if (product.IsBatchManagementRequired) {
                     const batches = await getS4Api().listBatchStock(where);
-                    const reserved = await reservedBatchQuantities({ ...row, Material: det.material, Plant: det.location.Plant,
-                        StorageLocation: det.location.StorageLocation }, batches);
+                    const reserved = await reservedBatchQuantities({
+                        ...row, Material: det.material, Plant: det.location.Plant,
+                        StorageLocation: det.location.StorageLocation
+                    }, batches);
                     const pick = calc.fefoSelect(batches, upd.PostingQuantity, { reservedByBatch: reserved, serviceDate: row.ServiceDate });
                     issues.push(...V.batchAllocation(pick, upd.PostingQuantity, upd.PostingUnit, 'batch-managed Normal'));
                     readyAllocations = issues.length ? [] : pick.allocations;
@@ -260,8 +269,10 @@ async function prepareRow(id) {
                     if (readyAllocations.length) await saveAllocations(id, readyAllocations, upd.PostingUnit);
                 } else {
                     const [available, reserved] = await Promise.all([
-                        getS4Api().getMaterialStock(where), reservedMaterialQuantity({ ...row, Material: det.material,
-                            Plant: det.location.Plant, StorageLocation: det.location.StorageLocation })
+                        getS4Api().getMaterialStock(where), reservedMaterialQuantity({
+                            ...row, Material: det.material,
+                            Plant: det.location.Plant, StorageLocation: det.location.StorageLocation
+                        })
                     ]);
                     issues.push(...reservedMaterialIssue(available, reserved, upd.PostingQuantity));
                 }
@@ -283,11 +294,15 @@ async function prepareRow(id) {
                 upd.CalculatedVials = vials;
                 upd.PostingQuantity = vials;
                 upd.PostingUnit = 'VIL';
-                const where = { material: det.material, plant: det.location.Plant, storageLocation: det.location.StorageLocation,
-                    serviceDate: row.ServiceDate };
+                const where = {
+                    material: det.material, plant: det.location.Plant, storageLocation: det.location.StorageLocation,
+                    serviceDate: row.ServiceDate
+                };
                 const batches = await getS4Api().listBatchStock(where);
-                const reserved = await reservedBatchQuantities({ ...row, Material: det.material, Plant: det.location.Plant,
-                    StorageLocation: det.location.StorageLocation }, batches);
+                const reserved = await reservedBatchQuantities({
+                    ...row, Material: det.material, Plant: det.location.Plant,
+                    StorageLocation: det.location.StorageLocation
+                }, batches);
                 const pick = det.materialClass === 'NuclearLiquid'
                     ? calc.liquidSelect(batches, row.ServiceDate, vials, { reservedByBatch: reserved })
                     : calc.fefoSelect(batches, vials, { reservedByBatch: reserved, serviceDate: row.ServiceDate });
@@ -335,8 +350,10 @@ async function prepareRow(id) {
 }
 
 async function estimatePowderWaste(row, material, capacity, actualMci) {
-    const rows = await SELECT.from(E().ConsumptionRequests).where({ ServiceDate: row.ServiceDate, Material: material,
-        MaterialClass: 'NuclearPowder', Status: { 'not in': ['Excluded', 'Reversed'] } });
+    const rows = await SELECT.from(E().ConsumptionRequests).where({
+        ServiceDate: row.ServiceDate, Material: material,
+        MaterialClass: 'NuclearPowder', Status: { 'not in': ['Excluded', 'Reversed'] }
+    });
     const totalMci = rows.reduce((sum, item) => sum + Number(item.ActualMci ?? item.Quantity ?? 0), 0);
     if (!(totalMci > 0)) return null;
     const daily = calc.calculatePowderDailyWaste(totalMci, capacity);
@@ -345,10 +362,14 @@ async function estimatePowderWaste(row, material, capacity, actualMci) {
 
 async function estimateLiquidWaste(row, material, plant, storageLocation, capacity, actualMci) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(row.ServiceDate || ''))) return null;
-    const rows = await SELECT.from(E().ConsumptionRequests).where({ ServiceDate: row.ServiceDate, Material: material,
-        Plant: plant, StorageLocation: storageLocation, MaterialClass: 'NuclearLiquid', Status: { 'not in': ['Excluded', 'Reversed'] } });
-    const current = { ...row, Material: material, Plant: plant, StorageLocation: storageLocation,
-        MaterialClass: 'NuclearLiquid', ActualMci: actualMci };
+    const rows = await SELECT.from(E().ConsumptionRequests).where({
+        ServiceDate: row.ServiceDate, Material: material,
+        Plant: plant, StorageLocation: storageLocation, MaterialClass: 'NuclearLiquid', Status: { 'not in': ['Excluded', 'Reversed'] }
+    });
+    const current = {
+        ...row, Material: material, Plant: plant, StorageLocation: storageLocation,
+        MaterialClass: 'NuclearLiquid', ActualMci: actualMci
+    };
     const dailyRows = rows.some(item => item.ID === row.ID) ? rows.map(item => item.ID === row.ID ? current : item) : [...rows, current];
     const totalMci = dailyRows.reduce((sum, item) => sum + Number(item.ActualMci ?? item.Quantity ?? 0), 0);
     if (!(totalMci > 0)) return null;
@@ -425,8 +446,10 @@ async function postSelected(ids) {
         const clean = String(message || '').slice(0, 500);
         for (const row of rows) {
             await UPDATE(ConsumptionRequests, row.ID).with({ Status: status, ErrorMessage: clean });
-            await INSERT.into(PostingLogs).entries({ Request_ID: row.ID, Scenario: row.PostingScenario,
-                IdempotencyKey: row.IdempotencyKey, Outcome: outcome, Message: clean });
+            await INSERT.into(PostingLogs).entries({
+                Request_ID: row.ID, Scenario: row.PostingScenario,
+                IdempotencyKey: row.IdempotencyKey, Outcome: outcome, Message: clean
+            });
             resultById.set(row.ID, result({ ...row, Status: status, ErrorMessage: clean }, clean));
         }
     };
@@ -488,10 +511,14 @@ async function postSelected(ids) {
             }
             const movement = movementByScenario.get(row.PostingScenario);
             const allocations = await SELECT.from(BatchAllocations).where({ Request_ID: row.ID }).orderBy('Sequence');
-            const planned = allocations.length ? allocations.map(allocation => ({ allocation,
+            const planned = allocations.length ? allocations.map(allocation => ({
+                allocation,
                 quantity: allocation.Quantity ?? allocation.Vials, unit: allocation.Unit || row.PostingUnit, batch: allocation.Batch,
-                sled: allocation.ShelfLifeExpirationDate })) : [{ allocation: null,
-                quantity: row.PostingQuantity ?? row.Quantity, unit: row.PostingUnit || row.EntryUnit, batch: null, sled: null }];
+                sled: allocation.ShelfLifeExpirationDate
+            })) : [{
+                allocation: null,
+                quantity: row.PostingQuantity ?? row.Quantity, unit: row.PostingUnit || row.EntryUnit, batch: null, sled: null
+            }];
             const start = itemPayloads.length;
             for (const line of planned) itemPayloads.push({
                 GoodsMovementType: movement.GoodsMovementType,
@@ -503,7 +530,7 @@ async function postSelected(ids) {
         }
 
         const groupKey = payload.idempotencyKey([`CASE-DAY-${scenario}`, serviceDate, material || '',
-            ...dayRows.map(row => `${row.ID}:${row.PostingVersion || 1}:${row.IdempotencyKey || ''}`).sort()]);
+        ...dayRows.map(row => `${row.ID}:${row.PostingVersion || 1}:${row.IdempotencyKey || ''}`).sort()]);
         const body = payload.dailyPrimary(serviceDate, itemPayloads, groupKey, scenario, material);
         const dailyGroupKey = body.DailyGroupKey;
         let response;
@@ -583,16 +610,22 @@ async function postSelected(ids) {
             const itemWarning = assigned.some(item => !item)
                 ? 'SAP item number could not be read from the created document.' : null;
             const message = [response.Message || 'SAP material document created successfully', itemWarning].filter(Boolean).join('. ');
-            await UPDATE(ConsumptionRequests, row.ID).with({ Status: 'Posted', ErrorMessage: itemWarning,
+            await UPDATE(ConsumptionRequests, row.ID).with({
+                Status: 'Posted', ErrorMessage: itemWarning,
                 SAPMaterialDocument: response.MaterialDocument, SAPMaterialDocumentYear: response.MaterialDocumentYear,
                 SAPMaterialDocumentItem: firstItem, DailyGroupKey: dailyGroupKey,
                 PrimaryDocumentReference: `${response.MaterialDocument}/${response.MaterialDocumentYear}/${firstItem || ''}`,
-                ...(plan.planned.some(line => line.allocation) ? { BatchDetails: batchDetails } : {}) });
-            await INSERT.into(PostingLogs).entries({ Request_ID: row.ID, Scenario: row.PostingScenario,
+                ...(plan.planned.some(line => line.allocation) ? { BatchDetails: batchDetails } : {})
+            });
+            await INSERT.into(PostingLogs).entries({
+                Request_ID: row.ID, Scenario: row.PostingScenario,
                 IdempotencyKey: groupKey, Outcome: 'Success', Message: message.slice(0, 500),
-                SAPMaterialDocument: response.MaterialDocument, SAPMaterialDocumentYear: response.MaterialDocumentYear });
-            resultById.set(row.ID, result({ ...row, Status: 'Posted', SAPMaterialDocument: response.MaterialDocument,
-                SAPMaterialDocumentYear: response.MaterialDocumentYear, SAPMaterialDocumentItem: firstItem }, message));
+                SAPMaterialDocument: response.MaterialDocument, SAPMaterialDocumentYear: response.MaterialDocumentYear
+            });
+            resultById.set(row.ID, result({
+                ...row, Status: 'Posted', SAPMaterialDocument: response.MaterialDocument,
+                SAPMaterialDocumentYear: response.MaterialDocumentYear, SAPMaterialDocumentItem: firstItem
+            }, message));
         }
 
         const nuclearRows = dayRows.filter(row => ['NuclearLiquid', 'NuclearPowder'].includes(row.MaterialClass));
@@ -668,9 +701,13 @@ async function refreshSapDocumentItems({ dateFrom, dateTo } = {}) {
         }
         const used = new Set();
         for (const row of rows) {
-            const planned = row.allocations.length ? row.allocations.map(allocation => ({ allocation, batch: allocation.Batch,
-                quantity: allocation.Quantity ?? allocation.Vials })) : [{ allocation: null, batch: row.Batch || null,
-                quantity: row.PostingQuantity ?? row.Quantity }];
+            const planned = row.allocations.length ? row.allocations.map(allocation => ({
+                allocation, batch: allocation.Batch,
+                quantity: allocation.Quantity ?? allocation.Vials
+            })) : [{
+                allocation: null, batch: row.Batch || null,
+                quantity: row.PostingQuantity ?? row.Quantity
+            }];
             const itemNumbers = [];
             for (const line of planned) {
                 const matches = item => String(item.Material || '') === String(row.Material || '')
@@ -685,14 +722,18 @@ async function refreshSapDocumentItems({ dateFrom, dateTo } = {}) {
                 const itemNumber = item?.MaterialDocumentItem ? String(item.MaterialDocumentItem) : null;
                 itemNumbers.push(itemNumber);
                 if (line.allocation) {
-                    await UPDATE(BatchAllocations, line.allocation.ID).with({ SAPMaterialDocument: row.SAPMaterialDocument,
-                        SAPMaterialDocumentYear: row.SAPMaterialDocumentYear, SAPMaterialDocumentItem: itemNumber });
+                    await UPDATE(BatchAllocations, line.allocation.ID).with({
+                        SAPMaterialDocument: row.SAPMaterialDocument,
+                        SAPMaterialDocumentYear: row.SAPMaterialDocumentYear, SAPMaterialDocumentItem: itemNumber
+                    });
                 }
             }
             const firstItem = itemNumbers.find(Boolean) || row.SAPMaterialDocumentItem;
             if (firstItem !== row.SAPMaterialDocumentItem)
-                await UPDATE(ConsumptionRequests, row.ID).with({ SAPMaterialDocumentItem: firstItem,
-                    PrimaryDocumentReference: `${row.SAPMaterialDocument}/${row.SAPMaterialDocumentYear}/${firstItem || ''}` });
+                await UPDATE(ConsumptionRequests, row.ID).with({
+                    SAPMaterialDocumentItem: firstItem,
+                    PrimaryDocumentReference: `${row.SAPMaterialDocument}/${row.SAPMaterialDocumentYear}/${firstItem || ''}`
+                });
             const refreshed = await SELECT.one.from(ConsumptionRequests).where({ ID: row.ID });
             out.push(result(fromCodeFields(refreshed), itemNumbers.some(Boolean)
                 ? `SAP item numbers refreshed from document ${row.SAPMaterialDocument}`
@@ -700,29 +741,6 @@ async function refreshSapDocumentItems({ dateFrom, dateTo } = {}) {
         }
     }
     return out;
-}
-
-// ---------------------------------------------------------------- reversal (primary)
-async function reversePrimary({ ID, reason, repost }) {
-    const { ConsumptionRequests, WasteAllocations, Reversals } = E();
-    const row = await SELECT.one.from(ConsumptionRequests).where({ ID });
-    if (!row || row.Status !== 'Posted') return { ID, Status: row?.Status, Message: 'Only posted rows can be reversed' };
-    const linked = await SELECT.from(WasteAllocations).where({ Request_ID: ID, Status: 'Posted' });
-    if (linked.length) return { ...result(row), Message: 'Reverse the linked NM Waste document first (reverseWaste)' };
-    const response = await getS4Api().reverseMaterialDocument({ MaterialDocument: row.SAPMaterialDocument,
-        MaterialDocumentYear: row.SAPMaterialDocumentYear, Reason: reason, IdempotencyKey: row.IdempotencyKey + ':REV',
-        PostingScenario: row.PostingScenario });
-    if (!response.success) return { ...result(row), Message: response.Message };
-    await INSERT.into(Reversals).entries({ Scope: 'Primary', Request_ID: ID, OriginalDocument: row.SAPMaterialDocument,
-        OriginalDocumentYear: row.SAPMaterialDocumentYear, ReversalDocument: response.MaterialDocument,
-        ReversalDocumentYear: response.MaterialDocumentYear, Reason: reason });
-    await UPDATE(ConsumptionRequests, ID).with({ Status: 'Reversed', PostingVersion: row.PostingVersion + 1 });
-    if (repost) {
-        await UPDATE(ConsumptionRequests, ID).with({ Status: 'Received', IdempotencyKey: null, SAPMaterialDocument: null,
-            SAPMaterialDocumentYear: null, SAPMaterialDocumentItem: null, PrimaryDocumentReference: null });
-        return result(await prepareRow(ID), 'Reversed and reopened for repost');
-    }
-    return result({ ...row, Status: 'Reversed' }, 'Reversed');
 }
 
 // ---------------------------------------------------------------- batch lookup helpers
@@ -734,8 +752,10 @@ async function determinePowderBatch({ material, hospital, modality, vials }) {
         if (matches.length !== 1) return [];
         location = matches[0];
     } else {
-        const matches = await SELECT.from(E().HospitalModalityMap).where({ Hospital_Code: hospital, Modality_Code: modality,
-            Plant: '1100', Active: true });
+        const matches = await SELECT.from(E().HospitalModalityMap).where({
+            Hospital_Code: hospital, Modality_Code: modality,
+            Plant: '1100', Active: true
+        });
         if (matches.length !== 1) return [];
         location = matches[0];
     }
@@ -744,5 +764,7 @@ async function determinePowderBatch({ material, hospital, modality, vials }) {
     return pick.allocations.map(item => ({ Batch: item.batch, ShelfLifeExpirationDate: item.shelfLifeExpirationDate, Vials: item.vials }));
 }
 
-module.exports = { receiveFromRis, prepareRow, calculateRows, postSelected, refreshSapDocumentItems, reversePrimary,
-    determineLiquidBatch, determinePowderBatch, OPEN };
+module.exports = {
+    receiveFromRis, prepareRow, calculateRows, postSelected, refreshSapDocumentItems,
+    determineLiquidBatch, determinePowderBatch, OPEN
+};

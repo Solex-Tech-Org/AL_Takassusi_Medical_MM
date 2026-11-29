@@ -59,7 +59,7 @@
 // النتيجة: النص والخطوط الرفيعة (1px) بيفضلوا حادين وألوانهم من غير بهتان،
 // والـ popups (suggestions / dropdown / date picker) بتتحسب أماكنها صح من غير inverse zoom ولا transform.
 // ============================================================
-$app-scale: .68; // .8 = 80% (زوّده لو عايز الصفحة أكبر، قلله لو عايزها أصغر)
+$app-scale: .7; // .8 = 80% (زوّده لو عايز الصفحة أكبر، قلله لو عايزها أصغر)
 
 html {
     font-size: #{$app-scale * 100%} !important;
@@ -3276,6 +3276,20 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     // كارت الفلاتر بتاع سجل المعاملات: Transaction ID + Date + Go / Clear
     .aamlFilterBar.aamlFilter2 {
         grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+
+        @media (max-width: 700px) {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    .aamlFilterBar.aamlFilter3 {
+        width: 100%;
+        box-sizing: border-box;
+        grid-template-columns: minmax(14rem, 1.2fr) minmax(14rem, 1.2fr) minmax(13rem, 1fr) auto;
+
+        @media (max-width: 1100px) {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
 
         @media (max-width: 700px) {
             grid-template-columns: minmax(0, 1fr);
