@@ -88,15 +88,12 @@
                 <Column width="9rem" hAlign="Center">
                   <Text text="{i18n>colStatus}"/>
                 </Column>
-                <Column width="9rem" hAlign="Center">
-                  <Text text="{i18n>sharedTransactionOpen}"/>
-                </Column>
                 <Column width="8rem" hAlign="Center">
                   <Text text="{i18n>sharedDeleteColumn}"/>
                 </Column>
               </columns>
               <items>
-                <ColumnListItem type="Inactive">
+                <ColumnListItem type="Active" press=".onTransactionRowPress">
                   <cells>
                     <Text text="{view>TransactionNo}"/>
                     <Text text="{view>PostingDate}"/>
@@ -110,7 +107,6 @@
                       </items>
                     </VBox>
                     <ObjectStatus text="{path: 'view>Status', formatter: '.formatter.sharedStatusText'}" state="{path: 'view>Status', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlSharedOverviewStatus"/>
-                    <Button text="{i18n>sharedTransactionOpen}" type="Transparent" press=".onOpenTransaction" class="aamlSharedOpenBtn"/>
                     <Button icon="sap-icon://delete" type="Transparent" tooltip="{i18n>sharedDelete}" enabled="{view>CanDelete}" press=".onDeleteTransaction" class="aamlDeleteSessionButton"/>
                   </cells>
                 </ColumnListItem>

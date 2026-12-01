@@ -193,7 +193,7 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("sharedNursing");
         },
 
-        onOpenTransaction: function (event) {
+        onTransactionRowPress: function (event) {
             const vm = this._vm();
             const row = vm.getProperty(event.getSource().getBindingContext("view").getPath());
             if (!row || !row.ID) return;
