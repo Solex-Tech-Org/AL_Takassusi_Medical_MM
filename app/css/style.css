@@ -3659,4 +3659,25 @@ html {
   max-width: 7.5rem !important;
 }
 
-/*# sourceMappingURL=style.css.map */
+.app-page.aamlSharedPage .aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable .aamlSapDocumentList {
+  align-items: center !important;
+  gap: 0.2rem;
+}
+.app-page.aamlSharedPage .aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable.aamlSharedTransactionsTable tbody .aamlSapDocumentTag.sapMText {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: auto !important;
+  max-width: 100%;
+  margin: 0.1rem 0 !important;
+  padding: 0.18rem 0.5rem;
+  border: 1px solid #d5e5f5;
+  border-radius: 999px;
+  background: #eef5fc;
+  color: #0b5cab;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap !important;
+}

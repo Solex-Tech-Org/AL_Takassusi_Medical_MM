@@ -90,7 +90,13 @@ sap.ui.define([
             if (vm.getProperty("/mode") !== "Detail") vm.setProperty("/mode", "Overview");
             vm.setProperty("/busy", true);
             try {
-                const transactions = this._rows(await this.callFunction("listSharedTransactions", {}));
+                const transactions = this._rows(await this.callFunction("listSharedTransactions", {})).map(row => ({
+                    ...row,
+                    SAPDocumentList: String(row.SAPDocuments || "")
+                        .split(/\s*,\s*/)
+                        .filter(Boolean)
+                        .map(Document => ({ Document }))
+                }));
                 vm.setProperty("/Transactions", transactions);
                 this._applyTransactionFilters();
             } catch (error) {

@@ -104,7 +104,11 @@
                     <Text text="{view>Modality}"/>
                     <Text text="{parts: [{path: 'view>Plant'}, {path: 'view>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
                     <Text text="{parts: [{path: 'view>PostedItems'}, {path: 'view>TotalItems'}], formatter: '.formatter.sharedItemCount'}"/>
-                    <Text text="{view>SAPDocuments}"/>
+                    <VBox items="{view>SAPDocumentList}" class="aamlSapDocumentList" alignItems="Center">
+                      <items>
+                        <Text text="{view>Document}" wrapping="false" class="aamlSapDocumentTag"/>
+                      </items>
+                    </VBox>
                     <ObjectStatus text="{path: 'view>Status', formatter: '.formatter.sharedStatusText'}" state="{path: 'view>Status', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlSharedOverviewStatus"/>
                     <Button text="{i18n>sharedTransactionOpen}" type="Transparent" press=".onOpenTransaction" class="aamlSharedOpenBtn"/>
                     <Button icon="sap-icon://delete" type="Transparent" tooltip="{i18n>sharedDelete}" enabled="{view>CanDelete}" press=".onDeleteTransaction" class="aamlDeleteSessionButton"/>
