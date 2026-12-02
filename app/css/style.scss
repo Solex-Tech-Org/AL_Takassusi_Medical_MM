@@ -45,7 +45,7 @@
 //   42. منع رجّة الجدول لما تختار صف
 //   43. الجدول الفاضي في الشاشات الضيقة: العناوين كاملة + الرسالة ظاهرة
 //   44. Case Consumption: حجم زر إعادة الحساب
-//   45. تفاعل زر إعادة الحساب وتوسيط أيقونة حذف المعاملة
+//   45. تفاعل زر إعادة الحساب وتوسيط أزرار الحذف والإلغاء في سجل المعاملات
 //   46. Shared Nursing: تثبيت عرض الجدول ولون Posted مثل Case Consumption
 //   47. Shared Nursing: توسيط محتوى الجدول بالكامل
 //   48. Shared Nursing: إظهار نص زر حفظ المعاملة بالكامل
@@ -1767,7 +1767,7 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
     }
 }
 
-// (اتشالت قاعدة الـ transform: scale بتاعة الـ popovers: مبقاش ليها لازمة بعد ما الزوم اتشال،
+// (اتشالت قاعدة الـ transform: scale بتاعة الـ popovers: مبقاش ليها لازم بعد ما الزوم اتشال،
 // لأن الـ popovers دلوقتي بتتصغّر مع الـ rem زي باقي الصفحة)
 
 .sapMSuggestionsPopover,
@@ -3717,13 +3717,15 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
 // 45. تفاعل الأزرار في سجل المعاملات وCase Consumption
 // ============================================================
 
-// زر الحذف في آخر عمود بسجل المعاملات: توسيط الزر والأيقونة داخل الخلية.
-.app-page .aamlTable td:has(>.aamlDeleteSessionButton) {
+// زرا الحذف والإلغاء في آخر أعمدة سجل المعاملات: توسيط الزر والأيقونة داخل الخلية.
+.app-page .aamlTable td:has(>.aamlDeleteSessionButton),
+.app-page .aamlTable td:has(>.aamlCancelSessionButton) {
     text-align: center !important;
     vertical-align: middle !important;
 }
 
-.app-page .aamlTable .aamlDeleteSessionButton {
+.app-page .aamlTable .aamlDeleteSessionButton,
+.app-page .aamlTable .aamlCancelSessionButton {
     // Block-level flex lets auto margins center the button in a table cell.
     display: flex !important;
     align-items: center !important;
@@ -3782,6 +3784,30 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     }
 }
 
+// Cancel فيه نص + أيقونة، فعرضه على قد المحتوى ومتوسّط في العمود (شكل pill بدل الدايرة)
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn {
+    width: max-content !important;
+    min-width: 5.5rem !important;
+    max-width: 100% !important;
+    height: 1.75rem !important;
+    min-height: 1.75rem !important;
+    border-radius: 999px !important;
+
+    .sapMBtnInner {
+        gap: .35rem;
+        padding-inline: .6rem !important;
+        border-radius: 999px !important;
+    }
+
+    .sapMBtnContent,
+    .sapMBtnText,
+    .sapMBtnInner bdi {
+        margin: 0 !important;
+        text-align: center !important;
+        white-space: nowrap !important;
+    }
+}
+
 // إحساس ضغط واضح بدون تحريك مكان زر إعادة الحساب في الـ toolbar.
 .app-page .sapMTB.aamlTableToolbar .sapMBtn.aamlBtnRecalculate {
     cursor: pointer !important;
@@ -3819,6 +3845,7 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
 @media (prefers-reduced-motion: reduce) {
 
     .app-page .aamlTable .aamlDeleteSessionButton .sapMBtnInner,
+    .app-page .aamlTable .aamlCancelSessionButton .sapMBtnInner,
     .app-page .sapMTB.aamlTableToolbar .sapMBtn.aamlBtnRecalculate .sapMBtnInner {
         transition: none !important;
     }
@@ -4325,5 +4352,932 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
         font-weight: 600;
         line-height: 1.25;
         white-space: nowrap !important;
+    }
+}
+
+// Case transaction statuses can be longer than the compact badges used by other tables.
+.app-page .aamlSessionStatus.aamlStatus.aamlStatus.aamlStatus.aamlStatus.sapMObjStatus {
+    flex: 0 0 auto !important;
+    display: inline-flex !important;
+    width: max-content !important;
+    min-width: 6.5rem !important;
+    max-width: none !important;
+    padding-inline: .7rem !important;
+    white-space: nowrap !important;
+
+    &::after {
+        display: none !important;
+        content: none !important;
+    }
+
+    .sapMObjStatusText,
+    .sapMObjStatusTitle,
+    .sapMObjStatusIcon,
+    .sapMObjStatusWrapper {
+        display: inline-flex !important;
+        width: auto !important;
+        max-width: none !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: nowrap !important;
+    }
+}
+
+// Keep the cancellation confirmation readable instead of letting its long sentence
+// stretch the dialog across the entire screen.
+.aamlCancelConfirm.sapMMessageBox.sapMDialog {
+    box-sizing: border-box !important;
+    width: min(64rem, calc(100vw - 2rem)) !important;
+    max-width: calc(100vw - 2rem) !important;
+
+    .sapMDialogScrollCont,
+    .sapMMessageBoxText,
+    .sapMText {
+        white-space: normal !important;
+        overflow-wrap: break-word;
+        line-height: 1.5;
+    }
+}
+
+// Give long success notifications enough horizontal room to read naturally.
+.sapMMessageToast {
+    box-sizing: border-box !important;
+    width: auto !important;
+    min-width: min(30rem, calc(100vw - 2rem)) !important;
+    max-width: min(48rem, calc(100vw - 2rem)) !important;
+    padding: .75rem 1rem !important;
+    white-space: normal !important;
+    overflow-wrap: break-word;
+    line-height: 1.4;
+    text-align: center;
+}
+
+.app-page .aamlTable .aamlPostingHistoryButton.sapMBtn {
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    overflow: visible;
+    box-sizing: border-box;
+    text-align: center;
+    cursor: pointer;
+    touch-action: manipulation;
+
+    .sapMBtnInner {
+        width: auto;
+        min-width: 0;
+        justify-content: center;
+        min-height: 1.75rem;
+        padding-inline: 0.625rem;
+        border: 1px solid #c9def0;
+        border-radius: 999px;
+        background: #f3f8fc;
+        overflow: hidden;
+        transform: translateY(0);
+        transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+    }
+
+    .sapMBtnContent,
+    .sapMBtnIcon {
+        color: #0a6ed1;
+    }
+
+    .sapMBtnContent {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-align: center;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-size: 0.75rem;
+        font-weight: 600;
+    }
+
+    &:hover {
+        .sapMBtnInner {
+            border-color: #69afe5;
+            background: #e7f3fc;
+            box-shadow: 0 2px 6px rgba(10, 78, 140, 0.18), inset 0 0 0 1px rgba(10, 110, 209, 0.08);
+            transform: translateY(-1px);
+        }
+
+        .sapMBtnContent,
+        .sapMBtnIcon {
+            color: #0854a0;
+        }
+    }
+
+    &:active {
+        .sapMBtnInner {
+            border-color: #0a6ed1;
+            background: #d8ebfa;
+            box-shadow: inset 0 1px 2px rgba(8, 84, 160, 0.2);
+            transform: translateY(0);
+        }
+    }
+
+    // Prevent the browser/UI5 mouse-focus rectangle from remaining after a click.
+    &:focus:not(:focus-visible):not(:hover) .sapMBtnInner {
+        outline: none !important;
+        box-shadow: none !important;
+    }
+
+    &:focus:not(:focus-visible)::before,
+    &:focus:not(:focus-visible)::after,
+    &:focus:not(:focus-visible) .sapMBtnInner::before,
+    &:focus:not(:focus-visible) .sapMBtnInner::after,
+    &:focus:not(:focus-visible) .sapMBtnFocusDomRef::before,
+    &:focus:not(:focus-visible) .sapMBtnFocusDomRef::after {
+        outline: none !important;
+        border: 0 !important;
+        box-shadow: none !important;
+    }
+
+    // Keep keyboard navigation visible with a rounded ring matching the pill.
+    &:focus-visible .sapMBtnInner {
+        outline: none !important;
+        box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(10, 110, 209, 0.55) !important;
+    }
+}
+
+.app-page .aamlTable .aamlPostingHistoryCell {
+    width: 100%;
+    min-width: 0;
+}
+
+.app-page .aamlTable td:has(.aamlPostingHistoryButton) {
+    width: 10rem !important;
+    max-width: 10rem;
+    overflow: hidden;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.aamlPostingHistoryPopover.sapMPopover {
+    max-width: min(40rem, calc(100vw - 1.5rem)) !important;
+}
+
+.aamlPostingHistoryPopover .sapMPopoverHeader {
+    border-bottom: 1px solid #e2eaf1;
+}
+
+.aamlPostingHistoryPopover .sapMPopoverHeader .sapMTitle {
+    color: #1d334a;
+    font-size: 1rem !important;
+    font-weight: 700;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryContent {
+    width: 100%;
+    padding: 0.75rem;
+    box-sizing: border-box;
+    align-items: center;
+    gap: 0.625rem;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryContext,
+.aamlPostingHistoryPopover .aamlPostingHistoryLegacy,
+.aamlPostingHistoryPopover .aamlPostingHistoryLabel,
+.aamlPostingHistoryPopover .aamlPostingHistoryDate,
+.aamlPostingHistoryPopover .aamlPostingHistoryMessage {
+    width: 100%;
+    text-align: center;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryContext {
+    padding: 0.375rem 0.75rem;
+    border: 1px solid #e5edf4;
+    border-radius: 0.5rem;
+    background: #f5f8fb;
+    color: #516a82;
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.35;
+    box-sizing: border-box;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles,
+.aamlPostingHistoryPopover .aamlPostingHistoryItems {
+    width: 100% !important;
+    min-width: 100%;
+    max-width: 100%;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles {
+    max-height: min(50vh, 30rem);
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: #afc2d4 transparent;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles::-webkit-scrollbar {
+    width: 0.5rem;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-color: #afc2d4;
+    background-clip: padding-box;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles::-webkit-scrollbar-thumb:hover {
+    background-color: #849db3;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles .sapMListUl,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem .sapMCLI,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem .sapMLIBContent,
+.aamlPostingHistoryPopover .aamlPostingHistoryItems .sapMListUl {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycle {
+    width: 100%;
+    padding: 0.875rem;
+    border: 1px solid #dbe4ec;
+    border-top: 3px solid #0a6ed1;
+    border-radius: 0.75rem;
+    background: #fff;
+    box-shadow: 0 1px 4px rgba(31, 54, 78, 0.06);
+    box-sizing: border-box;
+    text-align: center;
+    transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycle:has(.sapMObjStatusSuccess) {
+    border-top-color: #30914c;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycle:has(.sapMObjStatusWarning) {
+    border-top-color: #d38b00;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycle:has(.sapMObjStatusError) {
+    border-top-color: #d04343;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycles .sapMLIB:hover .aamlPostingHistoryCycle {
+    border-color: #b7d8f1;
+    border-top-color: #0a6ed1;
+    background: #fbfdff;
+    box-shadow: 0 3px 10px rgba(31, 54, 78, 0.1);
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible) .aamlPostingHistoryCycle {
+    outline: none !important;
+    box-shadow: 0 1px 4px rgba(31, 54, 78, 0.06) !important;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible)::before,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible)::after,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible) .sapMCLI::before,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible) .sapMCLI::after,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible) .sapMLIBContent::before,
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible) .sapMLIBContent::after {
+    outline: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleItem.sapMLIB:focus-visible .aamlPostingHistoryCycle {
+    outline: none !important;
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(10, 110, 209, 0.55) !important;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleHeader {
+    width: 100%;
+    gap: 0.5rem;
+    padding-bottom: 0.625rem;
+    border-bottom: 1px solid #e5e9ec;
+    text-align: center;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleHeader .sapMTitle {
+    max-width: 100%;
+    color: #1d334a;
+    font-size: 1rem !important;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleHeader .sapMObjStatus {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    background: #f0f5f9;
+    font-size: 0.78rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleHeader .sapMObjStatusSuccess {
+    background: #eaf6ed;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleHeader .sapMObjStatusWarning {
+    background: #fff3dc;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleHeader .sapMObjStatusError {
+    background: #fdecec;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryCycleHeader .sapMObjStatusInformation {
+    background: #eaf3fb;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistorySection {
+    gap: 0.125rem;
+    margin-top: 0.625rem;
+    padding: 0.75rem;
+    border: 1px solid #e5edf4;
+    border-radius: 0.625rem;
+    background: #f5f8fb;
+    box-sizing: border-box;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryLabel {
+    color: #5b738b;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.025em;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryReversal {
+    border-color: #f0dfc2;
+    background: #fffaf2;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryReference {
+    overflow-wrap: anywhere;
+    color: #1d334a;
+    font-family: "72Mono", Consolas, monospace;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.4;
+    text-align: center;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryDate,
+.aamlPostingHistoryPopover .aamlPostingHistoryMessage {
+    color: #5b738b;
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryLegacy {
+    margin-top: 0.625rem;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.5rem;
+    background: #f5f8fb;
+    color: #5b738b;
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryItems .sapMCLI {
+    padding: 0.25rem 0;
+}
+
+.aamlPostingHistoryPopover .aamlPostingHistoryItem {
+    gap: 0.25rem;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid #f0dfc2;
+    border-radius: 0.5rem;
+    background: #fffaf2;
+    box-sizing: border-box;
+}
+// ============================================================
+// 50. SAP Document History (زر السجل + الـ popover)
+//     استبدل بيه كل اللي من:  .app-page .aamlTable .aamlPostingHistoryButton.sapMBtn { ... }
+//     لحد آخر الملف (من سطر 4415 تقريبًا).
+//     بيستخدم المتغيرات الموجودة فوق: $primary / $primary-dark / $dur-fast / $ease.
+//     نفس أسماء الـ classes بتاعة الـ View، فمفيش تعديل في XML.
+// ============================================================
+
+// ---------- tokens ----------
+$ph-ink: #1d334a; // عناوين وأرقام المستندات
+$ph-muted: #5b738b; // labels وتواريخ
+$ph-line: #dbe4ec; // حدود الكروت
+$ph-line-soft: #e5edf4; // حدود داخلية
+$ph-surface: #f5f8fb; // خلفية الأقسام الداخلية
+
+// ألوان الحالة: الخلفية فاتحة والنص أغمق عشان الـ contrast يفضل مقروء (AA)
+$ph-ok: #30914c;
+$ph-ok-bg: #eaf6ed;
+$ph-ok-ink: #1e7a3a;
+$ph-warn: #d38b00;
+$ph-warn-bg: #fff3dc;
+$ph-warn-ink: #8a5300;
+$ph-err: #d04343;
+$ph-err-bg: #fdecec;
+$ph-err-ink: #b42323;
+
+$ph-radius: .75rem;
+
+// ============================================================
+// 1) زر السجل داخل الجدول
+//    - أيقونة بس: دايرة 1.75rem بالظبط
+//    - "2 cycles": pill بنفس لون التطبيق
+// ============================================================
+.app-page .aamlTable .aamlPostingHistoryButton.sapMBtn {
+    width: auto;
+    max-width: 100%;
+    min-width: 0;
+    overflow: visible;
+    box-sizing: border-box;
+    text-align: center;
+    cursor: pointer;
+    touch-action: manipulation;
+
+    .sapMBtnInner {
+        width: auto;
+        min-width: 0;
+        justify-content: center;
+        min-height: 1.75rem;
+        padding-inline: .625rem;
+        border: 1px solid rgba($primary, .22);
+        border-radius: 999px;
+        background: rgba($primary, .06);
+        overflow: hidden;
+        transform: translateY(0);
+        transition: background-color $dur-fast $ease, border-color $dur-fast $ease,
+            box-shadow $dur-fast $ease, transform $dur-fast $ease;
+    }
+
+    // أيقونة بس (من غير نص): دايرة كاملة بدل الشكل البيضاوي
+    .sapMBtnInner.sapMBtnIconOnly {
+        width: 1.75rem;
+        height: 1.75rem;
+        min-width: 1.75rem;
+        padding: 0;
+    }
+
+    .sapMBtnContent,
+    .sapMBtnIcon {
+        color: $primary;
+    }
+
+    .sapMBtnContent {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-align: center;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-size: .75rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    &:hover {
+        .sapMBtnInner {
+            border-color: rgba($primary, .55);
+            background: rgba($primary, .12);
+            box-shadow: 0 2px 6px rgba($primary-dark, .16);
+            transform: translateY(-1px);
+        }
+
+        .sapMBtnContent,
+        .sapMBtnIcon {
+            color: $primary-dark;
+        }
+    }
+
+    &:active {
+        .sapMBtnInner {
+            border-color: $primary;
+            background: rgba($primary, .2);
+            box-shadow: inset 0 1px 2px rgba($primary-dark, .2);
+            transform: translateY(0) scale(.97);
+        }
+    }
+
+    // من غير إطار الماوس العالق بعد الضغط
+    &:focus:not(:focus-visible):not(:hover) .sapMBtnInner {
+        outline: none !important;
+        box-shadow: none !important;
+    }
+
+    &:focus:not(:focus-visible)::before,
+    &:focus:not(:focus-visible)::after,
+    &:focus:not(:focus-visible) .sapMBtnInner::before,
+    &:focus:not(:focus-visible) .sapMBtnInner::after,
+    &:focus:not(:focus-visible) .sapMBtnFocusDomRef::before,
+    &:focus:not(:focus-visible) .sapMBtnFocusDomRef::after {
+        outline: none !important;
+        border: 0 !important;
+        box-shadow: none !important;
+    }
+
+    // لوحة المفاتيح: حلقة مدورة بتتماشى مع شكل الـ pill
+    &:focus-visible .sapMBtnInner {
+        outline: none !important;
+        box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba($primary, .55) !important;
+    }
+}
+
+.app-page .aamlTable .aamlPostingHistoryCell {
+    width: 100%;
+    min-width: 0;
+}
+
+.app-page .aamlTable td:has(.aamlPostingHistoryButton) {
+    width: 10rem !important;
+    max-width: 10rem;
+    overflow: hidden;
+    text-align: center;
+    vertical-align: middle;
+}
+
+// ============================================================
+// 2) الـ popover
+//    كله تحت .aamlPostingHistoryPopover.sapMPopover (specificity أعلى من UI5)
+// ============================================================
+.aamlPostingHistoryPopover.sapMPopover {
+    min-width: min(26rem, calc(100vw - 1.5rem));
+    max-width: min(40rem, calc(100vw - 1.5rem)) !important;
+    border: 1px solid $ph-line;
+    border-radius: $ph-radius;
+    // من غير overflow:hidden عشان سهم الـ popover (sapMPopoverArr) ما يتقصش
+    box-shadow: 0 12px 32px rgba($ph-ink, .18), 0 2px 6px rgba($ph-ink, .08);
+
+    .sapMPopoverCont,
+    .sapMPopoverScroll {
+        border-radius: inherit;
+    }
+
+    // ---- العنوان ----
+    .sapMPopoverHeader,
+    .sapMPopoverHeader .sapMBar {
+        border-radius: $ph-radius $ph-radius 0 0;
+        background: linear-gradient(180deg, #f8fbfe 0%, #fff 100%);
+    }
+
+    .sapMPopoverHeader {
+        border-bottom: 1px solid $ph-line-soft;
+
+        .sapMTitle {
+            color: $ph-ink;
+            font-size: 1rem !important;
+            font-weight: 700;
+            letter-spacing: .005em;
+        }
+    }
+
+    // ---- المحتوى ----
+    .aamlPostingHistoryContent {
+        width: 100%;
+        padding: .75rem;
+        box-sizing: border-box;
+        align-items: center;
+        gap: .625rem;
+    }
+
+    .aamlPostingHistoryContext,
+    .aamlPostingHistoryLegacy,
+    .aamlPostingHistoryLabel,
+    .aamlPostingHistoryDate,
+    .aamlPostingHistoryMessage {
+        width: 100%;
+        text-align: center;
+    }
+
+    // سطر "Case … · Material …": chip صغير
+    .aamlPostingHistoryContext {
+        width: auto;
+        max-width: 100%;
+        padding: .3rem .875rem;
+        border: 1px solid $ph-line-soft;
+        border-radius: 999px;
+        background: $ph-surface;
+        color: $ph-muted;
+        font-size: .8rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.35;
+        box-sizing: border-box;
+        overflow-wrap: anywhere;
+    }
+
+    // ---- قايمة الـ cycles (scroll) ----
+    .aamlPostingHistoryCycles,
+    .aamlPostingHistoryItems {
+        width: 100% !important;
+        min-width: 100%;
+        max-width: 100%;
+    }
+
+    .aamlPostingHistoryCycles {
+        max-height: min(55vh, 32rem);
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+        // مسافة صغيرة عشان ظل الكارت ما يتقصش من الأطراف
+        padding-block: .125rem;
+        padding-inline: .125rem .375rem;
+
+        // ظل ناعم فوق/تحت بيظهر بس لما في محتوى مخفي (بدل ما الكارت يتقص فجأة)
+        background-color: #fff;
+        background-image:
+            linear-gradient(#fff 30%, rgba(#fff, 0)),
+            linear-gradient(rgba(#fff, 0), #fff 70%),
+            radial-gradient(farthest-side at 50% 0, rgba($ph-ink, .16), rgba($ph-ink, 0)),
+            radial-gradient(farthest-side at 50% 100%, rgba($ph-ink, .16), rgba($ph-ink, 0));
+        background-position: 0 0, 0 100%, 0 0, 0 100%;
+        background-size: 100% 1.5rem, 100% 1.5rem, 100% .5rem, 100% .5rem;
+        background-repeat: no-repeat;
+        background-attachment: local, local, scroll, scroll;
+    }
+
+    // الـ scrollbar: بلا أسهم.
+    // مهم: كروم 121+ بيتجاهل ::-webkit-scrollbar لو scrollbar-width/color متحطين،
+    // وده كان سبب ظهور أسهم ▲▼ القديمة. فالـ standard props بتتطبق بس لو الـ webkit مش مدعوم.
+    @supports selector(::-webkit-scrollbar) {
+        .aamlPostingHistoryCycles::-webkit-scrollbar {
+            width: .5rem;
+        }
+
+        .aamlPostingHistoryCycles::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .aamlPostingHistoryCycles::-webkit-scrollbar-thumb {
+            border: 2px solid transparent;
+            border-radius: 999px;
+            background-color: #c3d1de;
+            background-clip: padding-box;
+        }
+
+        .aamlPostingHistoryCycles::-webkit-scrollbar-thumb:hover {
+            background-color: #8fa7bd;
+        }
+
+        .aamlPostingHistoryCycles::-webkit-scrollbar-button {
+            display: none;
+            width: 0;
+            height: 0;
+        }
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+        .aamlPostingHistoryCycles {
+            scrollbar-width: thin;
+            scrollbar-color: #c3d1de transparent;
+        }
+    }
+
+    // عناصر الـ List نفسها شفافة، والكارت هو اللي بيتشاف
+    .aamlPostingHistoryCycles .sapMListUl,
+    .aamlPostingHistoryCycleItem,
+    .aamlPostingHistoryCycleItem.sapMLIB,
+    .aamlPostingHistoryCycleItem .sapMCLI,
+    .aamlPostingHistoryCycleItem .sapMLIBContent,
+    .aamlPostingHistoryItems .sapMListUl {
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .aamlPostingHistoryCycleItem.sapMLIB {
+        padding: 0 0 .625rem;
+        border: 0 !important;
+        background: transparent !important;
+
+        &:last-child {
+            padding-bottom: 0;
+        }
+    }
+
+    // ---- كارت الـ cycle ----
+    // --ph-accent: لون الحالة (خط فوق + تظليل الهيدر)، الافتراضي أزرق التطبيق
+    .aamlPostingHistoryCycle {
+        --ph-accent: #{$primary};
+
+        width: 100%;
+        padding: .875rem;
+        border: 1px solid $ph-line;
+        border-top: 3px solid var(--ph-accent);
+        border-radius: $ph-radius;
+        background: #fff;
+        box-shadow: 0 1px 3px rgba($ph-ink, .06);
+        box-sizing: border-box;
+        overflow: hidden; // عشان تظليل الهيدر ياخد نفس تدوير الكارت
+        text-align: center;
+        transition: border-color $dur-fast $ease, box-shadow $dur-fast $ease;
+
+        &:has(.sapMObjStatusSuccess) {
+            --ph-accent: #{$ph-ok};
+        }
+
+        &:has(.sapMObjStatusWarning) {
+            --ph-accent: #{$ph-warn};
+        }
+
+        &:has(.sapMObjStatusError) {
+            --ph-accent: #{$ph-err};
+        }
+    }
+
+    // الكارت مش قابل للضغط، فالـ hover بيغيّر لون الحد بس (من غير ظل بيوحي إنه clickable)
+    .aamlPostingHistoryCycles .sapMLIB:hover .aamlPostingHistoryCycle {
+        border-color: $ph-line;
+        border-top-color: var(--ph-accent);
+        box-shadow: 0 1px 3px rgba($ph-ink, .06);
+    }
+
+    // الـ focus: من غير إطار للماوس، حلقة واضحة للكيبورد
+    .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible) {
+
+        .aamlPostingHistoryCycle {
+            outline: none !important;
+        }
+
+        &::before,
+        &::after,
+        .sapMCLI::before,
+        .sapMCLI::after,
+        .sapMLIBContent::before,
+        .sapMLIBContent::after {
+            outline: none !important;
+            border: 0 !important;
+            box-shadow: none !important;
+        }
+    }
+
+    .aamlPostingHistoryCycleItem.sapMLIB:focus-visible .aamlPostingHistoryCycle {
+        outline: none !important;
+        box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba($primary, .55) !important;
+    }
+
+    // ---- هيدر الكارت: "Posting cycle v2" + chip الحالة ----
+    // الهيدر full-bleed بتظليل خفيف من لون الحالة
+    .aamlPostingHistoryCycleHeader {
+        width: auto;
+        margin: -.875rem -.875rem 0;
+        padding: .75rem .875rem;
+        gap: .5rem;
+        border-bottom: 1px solid $ph-line-soft;
+        background: #fafcfe; // fallback
+        background: color-mix(in srgb, var(--ph-accent) 7%, #fff);
+        text-align: center;
+
+        .sapMTitle {
+            max-width: 100%;
+            color: $ph-ink;
+            font-size: 1rem !important;
+            font-weight: 700;
+            line-height: 1.3;
+            text-align: center;
+        }
+
+        // chip الحالة: نقطة ملونة + نص بلون أغمق من الخلفية
+        .sapMObjStatus {
+            display: inline-flex;
+            align-items: center;
+            gap: .35rem;
+            padding: .2rem .6rem;
+            border-radius: 999px;
+            background: #f0f5f9;
+            color: $ph-muted;
+            font-size: .78rem;
+            font-weight: 700;
+            line-height: 1.25;
+
+            &::before {
+                content: "";
+                flex: 0 0 auto;
+                width: .4rem;
+                height: .4rem;
+                border-radius: 50%;
+                background: currentColor;
+            }
+
+            .sapMObjStatusText,
+            .sapMObjStatusTitle {
+                color: inherit !important;
+            }
+        }
+
+        .sapMObjStatusSuccess {
+            background: $ph-ok-bg;
+            color: $ph-ok-ink;
+        }
+
+        .sapMObjStatusWarning {
+            background: $ph-warn-bg;
+            color: $ph-warn-ink;
+        }
+
+        .sapMObjStatusError {
+            background: $ph-err-bg;
+            color: $ph-err-ink;
+        }
+
+        .sapMObjStatusInformation {
+            background: #eaf3fb;
+            color: $primary-dark;
+        }
+    }
+
+    // ---- أقسام الكارت (Original posting / Reversal) ----
+    .aamlPostingHistorySection {
+        gap: .125rem;
+        margin-top: .625rem;
+        padding: .75rem;
+        border: 1px solid $ph-line-soft;
+        border-radius: .625rem;
+        background: $ph-surface;
+        box-sizing: border-box;
+    }
+
+    // label صغير بحروف كبيرة ومتباعدة: بيفصل بين "نوع المستند" و"رقمه"
+    .aamlPostingHistoryLabel {
+        color: $ph-muted;
+        font-size: .7rem;
+        font-weight: 700;
+        letter-spacing: .06em;
+        text-transform: uppercase;
+    }
+
+    .aamlPostingHistoryReversal {
+        border-color: #f0dfc2;
+        background: #fffaf2;
+
+        .aamlPostingHistoryLabel {
+            color: $ph-warn-ink;
+        }
+    }
+
+    // رقم المستند: الأهم في الكارت (أرقام بعرض ثابت عشان تتقارن بسهولة)
+    .aamlPostingHistoryReference {
+        overflow-wrap: anywhere;
+        color: $ph-ink;
+        font-family: "72Mono", Consolas, monospace;
+        font-size: .95rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: .01em;
+        line-height: 1.4;
+        text-align: center;
+    }
+
+    .aamlPostingHistoryDate,
+    .aamlPostingHistoryMessage {
+        color: $ph-muted;
+        font-size: .8rem;
+        line-height: 1.4;
+    }
+
+    .aamlPostingHistoryLegacy {
+        margin-top: .625rem;
+        padding: .625rem .75rem;
+        border-radius: .5rem;
+        background: $ph-surface;
+        color: $ph-muted;
+        font-size: .8rem;
+        line-height: 1.45;
+    }
+
+    .aamlPostingHistoryItems .sapMCLI {
+        padding: .25rem 0;
+    }
+
+    .aamlPostingHistoryItem {
+        gap: .25rem;
+        padding: .625rem .75rem;
+        border: 1px solid #f0dfc2;
+        border-radius: .5rem;
+        background: #fffaf2;
+        box-sizing: border-box;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .app-page .aamlTable .aamlPostingHistoryButton.sapMBtn .sapMBtnInner,
+    .aamlPostingHistoryPopover .aamlPostingHistoryCycle {
+        transition: none !important;
+        transform: none !important;
     }
 }

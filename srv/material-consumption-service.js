@@ -258,6 +258,7 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
     this.on('readSapHospitalModalityOptions', () => getS4Api().listHospitalModalityOptions());
     this.on('openSession', req => cs.openSession(req));
     this.on('deleteSession', req => cs.deleteSession(req));
+    this.on('cancelSession', req => cs.cancelSession(req));
     this.on('importCaseConsumption', async req => {
       const { dateFrom, dateTo, rows } = req.data;
       const isoDate = value => {
@@ -373,7 +374,38 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
         BlockedCount: newRows.length - ready
       };
     });
+    this.before('DELETE', 'ConsumptionTechnical', async req => {
+      const { ConsumptionRequests, PostingLogs, CasePostingHistory } = cds.entities('aaml.mc');
+      const key = req.params?.find(param => param?.ID)?.ID || req.data?.ID;
+      const requestIds = key
+        ? [key]
+        : (await SELECT.from(ConsumptionRequests).columns('ID')).map(row => row.ID);
+      if (!requestIds.length) return;
+      for (let offset = 0; offset < requestIds.length; offset += 500) {
+        const ids = requestIds.slice(offset, offset + 500);
+        const [history, successfulLogs] = await Promise.all([
+          SELECT.one.from(CasePostingHistory).columns('ID').where({ Request_ID: { in: ids } }),
+          SELECT.one.from(PostingLogs).columns('ID').where({
+            Request_ID: { in: ids }, Outcome: { in: ['Success', 'TechnicalError'] }
+          })
+        ]);
+        if (history || successfulLogs) {
+          return req.reject(409, 'Cannot delete case rows with SAP posting history. Keep the original and reversal documents for audit.');
+        }
+      }
+    });
     this.after('READ', 'CaseSessions', result => cs.fillCounts(result));
+    this.after('READ', 'CaseConsumption', async (result, req) => {
+      try {
+        return await cc.attachPostingHistory(result);
+      } catch (error) {
+        // Case rows remain usable while a deployment is catching up with the
+        // new audit-history table. Keep the failure visible in server logs.
+        console.error('Could not load case posting history:', error);
+        req.warn(503, 'Case rows loaded, but posting audit history is unavailable. Check the database deployment.');
+        return result;
+      }
+    });
     return super.init();
   }
 };

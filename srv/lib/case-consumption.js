@@ -11,6 +11,7 @@ const payload = require('../../common/integration/payload-builder');
 const { getS4Api, NotConfiguredError, getRemotePostingConfigIssues } = require('../../common/integration/s4-material-api');
 const { remoteReadsEnabled, remotePostingEnabled } = require('../../common/integration/s4-config');
 const slocApi = require('../../common/integration/s4-sloc-api');
+const postingHistory = require('./case-posting-history');
 
 const E = () => cds.entities('aaml.mc');
 const cfg = () => cds.env.aaml || {};
@@ -108,7 +109,7 @@ async function receiveFromRis(rows, req) {
             }
             id = existing.ID;
             if (row.Action === 'Cancel') {
-                await DELETE.from(E().BatchAllocations).where({ Request_ID: id });
+                await UPDATE(E().BatchAllocations).set({ IsCurrent: false }).where({ Request_ID: id });
                 await UPDATE(ConsumptionRequests, id).with({ Status: 'Excluded', Version: row.Version, ErrorMessage: 'Cancelled by RIS' });
                 out.push(result({ ...existing, Status: 'Excluded' }));
                 continue;
@@ -134,7 +135,8 @@ async function receiveFromRis(rows, req) {
 async function reservedBatchQuantities(row, batches) {
     const names = [...new Set(batches.map(batch => batch.Batch).filter(Boolean))];
     if (!names.length) return new Map();
-    const allocations = await SELECT.from(E().BatchAllocations).where({ Batch: { in: names } });
+    const allocations = (await SELECT.from(E().BatchAllocations).where({ Batch: { in: names } }))
+        .filter(item => item.IsCurrent !== false);
     const requestIds = [...new Set(allocations.map(item => item.Request_ID).filter(id => id && id !== row.ID))];
     if (!requestIds.length) return new Map();
     const requests = await SELECT.from(E().ConsumptionRequests).where({ ID: { in: requestIds }, Status: { in: OPEN } });
@@ -184,6 +186,7 @@ async function saveAllocations(requestId, picks, unit, { nuclear = false, actual
         return {
             Request_ID: requestId,
             Sequence: index + 1,
+            IsCurrent: true,
             Batch: pick.batch,
             ShelfLifeExpirationDate: pick.shelfLifeExpirationDate || null,
             Quantity: pick.vials,
@@ -207,7 +210,8 @@ async function prepareRow(id) {
     const { ConsumptionRequests, BatchAllocations } = E();
     const row = fromCodeFields(await SELECT.one.from(ConsumptionRequests).where({ ID: id }));
     if (!row || !OPEN.includes(row.Status) || isUnconfirmedPost(row)) return row;
-    await DELETE.from(BatchAllocations).where({ Request_ID: id });
+    // Preserve SAP-linked allocations as history; only current allocations reserve stock.
+    await UPDATE(BatchAllocations).set({ IsCurrent: false }).where({ Request_ID: id });
 
     let issues = [];
     let remotePostingIssues = [];
@@ -382,6 +386,7 @@ async function estimateLiquidWaste(row, material, plant, storageLocation, capaci
 
 async function calculateRows(ids) {
     const requestedIds = [...new Set(ids || [])];
+    await reopenCancelledRows(requestedIds);
     const requestedRows = requestedIds.length
         ? await SELECT.from(E().ConsumptionRequests).where({ ID: { in: requestedIds } })
         : [];
@@ -394,7 +399,7 @@ async function calculateRows(ids) {
             || String(left.SourceRecordId || '').localeCompare(String(right.SourceRecordId || ''))
             || String(left.ID || '').localeCompare(String(right.ID || '')));
     const pendingIds = pendingRows.map(row => row.ID);
-    if (pendingIds.length) await DELETE.from(E().BatchAllocations).where({ Request_ID: { in: pendingIds } });
+    if (pendingIds.length) await UPDATE(E().BatchAllocations).set({ IsCurrent: false }).where({ Request_ID: { in: pendingIds } });
     const recalculated = new Map();
     for (const row of pendingRows) recalculated.set(row.ID, await prepareRow(row.ID));
     const rowsById = new Map(requestedRows.map(row => [row.ID, row]));
@@ -402,6 +407,365 @@ async function calculateRows(ids) {
         const row = recalculated.get(id) || rowsById.get(id);
         return row ? result(row) : { ID: id, Status: 'NotFound', Message: 'Row not found' };
     });
+}
+
+/** Reopen only rows whose every known current SAP document has a confirmed cancellation. */
+async function reopenCancelledRows(ids) {
+    const { ConsumptionRequests, BatchAllocations, DocumentCancellations, CaseItemCancellations } = E();
+    const requestedIds = [...new Set((ids || []).filter(Boolean))];
+    if (!requestedIds.length) return [];
+    const rows = await SELECT.from(ConsumptionRequests).where({ ID: { in: requestedIds } });
+    const candidates = rows.filter(row => ['Posted', 'Reversed'].includes(row.Status) && !isUnconfirmedPost(row));
+    if (!candidates.length) return [];
+    // Select only the fields needed for safety checks. IsCurrent is a newer
+    // archival flag and must not prevent reconciliation against older DB schemas.
+    const allocations = await SELECT.from(BatchAllocations)
+        .columns('ID', 'Request_ID', 'SAPMaterialDocument', 'SAPMaterialDocumentYear', 'SAPMaterialDocumentItem')
+        .where({ Request_ID: { in: candidates.map(row => row.ID) } });
+    const byRequest = new Map();
+    // Include inactive allocation rows too: they retain SAP document refs for
+    // split postings, and reopening is safe only when every linked document is cancelled.
+    for (const allocation of allocations) {
+        const list = byRequest.get(allocation.Request_ID) || [];
+        list.push(allocation);
+        byRequest.set(allocation.Request_ID, list);
+    }
+    const refsByRequest = new Map();
+    const documentKeys = new Set();
+    const itemKeys = new Set();
+    for (const row of candidates) {
+        const refs = new Map();
+        const add = (document, year, item) => {
+            if (!document || !year) return;
+            const documentKey = `${String(year).trim()}|${String(document).trim()}`;
+            const key = `${documentKey}|${String(item || '').trim()}`;
+            refs.set(key, { document: String(document), year: String(year), item: item ? String(item) : null });
+            documentKeys.add(documentKey);
+            if (item) itemKeys.add(key);
+        };
+        add(row.SAPMaterialDocument, row.SAPMaterialDocumentYear, row.SAPMaterialDocumentItem);
+        for (const allocation of byRequest.get(row.ID) || [])
+            add(allocation.SAPMaterialDocument, allocation.SAPMaterialDocumentYear, allocation.SAPMaterialDocumentItem);
+        if (refs.size) refsByRequest.set(row.ID, [...refs.values()]);
+    }
+    if (!documentKeys.size) return [];
+    const [cancellations, itemCancellations] = await Promise.all([
+        SELECT.from(DocumentCancellations),
+        SELECT.from(CaseItemCancellations).where({ Request_ID: { in: candidates.map(row => row.ID) } })
+    ]);
+    const cancelled = new Set(cancellations.filter(item => item.Status === 'Cancelled')
+        .map(item => `${String(item.OriginalDocumentYear || '').trim()}|${String(item.OriginalDocument || '').trim()}`));
+    const cancelledItems = new Set(itemCancellations.filter(item => item.Status === 'Cancelled')
+        .map(item => `${String(item.OriginalDocumentYear || '').trim()}|${String(item.OriginalDocument || '').trim()}|${String(item.OriginalDocumentItem || '').trim()}`));
+    const reopened = [];
+    for (const row of candidates) {
+        const refs = refsByRequest.get(row.ID) || [];
+        if (!refs.length || refs.some(ref => {
+            const documentKey = `${ref.year.trim()}|${ref.document.trim()}`;
+            return !cancelled.has(documentKey)
+                && (!ref.item || !cancelledItems.has(`${documentKey}|${ref.item.trim()}`));
+        })) continue;
+        // Record that SAP no longer has an active posting before archiving the
+        // allocations. If the archival update fails, counts still show this
+        // case as remaining (Reversed), rather than incorrectly as Posted.
+        await UPDATE(ConsumptionRequests, row.ID).with({
+            Status: 'Reversed', ErrorMessage: 'SAP cancellation confirmed; case recalculation is pending.'
+        });
+        await UPDATE(BatchAllocations).set({ IsCurrent: false }).where({ Request_ID: row.ID });
+        await UPDATE(ConsumptionRequests, row.ID).with({
+            Status: 'Received', ErrorMessage: null, IdempotencyKey: null,
+            SAPMaterialDocument: null, SAPMaterialDocumentYear: null, SAPMaterialDocumentItem: null,
+            SAPPostingDate: null, DailyGroupKey: null, PrimaryDocumentReference: null,
+            PostingVersion: Number(row.PostingVersion || 1) + 1
+        });
+        reopened.push(row.ID);
+    }
+    return reopened;
+}
+
+/** Cancel every SAP item linked to each selected posted case without touching other cases in the same document. */
+const isCancelledSapItem = value => value === true || value === 'true' || value === 'X' || value === 'x' || value === 1 || value === '1';
+
+async function resolveCaseReversalItem(s4, original, document, year, responseItem, scenario) {
+    if (!document || !year) return null;
+    const rows = await s4.findDocumentItems(document, year, scenario, true);
+    let matches = rows.filter(item => String(item.Material || '').trim() === String(original.Material || '').trim()
+        && (!original.Batch || String(item.Batch || '').trim() === String(original.Batch).trim())
+        && String(item.Plant || '').trim() === String(original.Plant || '').trim()
+        && String(item.StorageLocation || '').trim() === String(original.StorageLocation || '').trim()
+        && (original.QuantityInBaseUnit == null || !Number.isFinite(Number(item.QuantityInBaseUnit))
+            || Math.abs(Math.abs(Number(item.QuantityInBaseUnit)) - Math.abs(Number(original.QuantityInBaseUnit))) < 0.0005));
+    if (responseItem) matches = matches.filter(item => String(item.MaterialDocumentItem || '').trim() === String(responseItem).trim());
+    return matches.length === 1 ? String(matches[0].MaterialDocumentItem || '').trim() || null : null;
+}
+
+async function cancelCaseItems(ids, { reason = null } = {}) {
+    const { ConsumptionRequests, BatchAllocations, CaseItemCancellations, DocumentCancellations } = E();
+    const requestedIds = [...new Set((ids || []).filter(Boolean))];
+    if (!requestedIds.length) return [];
+    await postingHistory.ensureForRequests(requestedIds);
+    const [selectedRows, allocations, itemCancellations, headerCancellations] = await Promise.all([
+        SELECT.from(ConsumptionRequests).where({ ID: { in: requestedIds } }),
+        SELECT.from(BatchAllocations).where({ Request_ID: { in: requestedIds } }),
+        SELECT.from(CaseItemCancellations).where({ Request_ID: { in: requestedIds } }),
+        SELECT.from(DocumentCancellations)
+    ]);
+    const rowsById = new Map(selectedRows.map(row => [row.ID, fromCodeFields(row)]));
+    const allocationsByRequest = new Map(requestedIds.map(id => [id, []]));
+    for (const allocation of allocations) {
+        if (allocation.IsCurrent === false) continue;
+        (allocationsByRequest.get(allocation.Request_ID) || []).push(allocation);
+    }
+    const itemCancellationByKey = new Map(itemCancellations.map(record => [
+        `${record.Request_ID}|${record.PostingVersion}|${record.OriginalDocumentYear}|${record.OriginalDocument}|${record.OriginalDocumentItem}`,
+        record
+    ]));
+    const headerCancelled = new Set(headerCancellations.filter(record => record.Status === 'Cancelled')
+        .map(record => `${record.OriginalDocumentYear}|${record.OriginalDocument}`));
+    const s4 = getS4Api();
+    const outcomes = new Map();
+    const reopenedIds = [];
+
+    for (const id of requestedIds) {
+        const row = rowsById.get(id);
+        if (!row) { outcomes.set(id, { ID: id, Status: 'NotFound', Message: 'Case was not found.' }); continue; }
+        if (row.Status !== 'Posted') {
+            outcomes.set(id, result(row, 'Only a currently posted case can be cancelled.'));
+            continue;
+        }
+
+        const currentAllocations = allocationsByRequest.get(id) || [];
+        const unresolvedAllocations = currentAllocations.some(allocation => allocation.SAPMaterialDocument
+            && allocation.SAPMaterialDocumentYear && !allocation.SAPMaterialDocumentItem);
+        const rowItemCoveredByAllocation = currentAllocations.some(allocation =>
+            allocation.SAPMaterialDocument === row.SAPMaterialDocument
+            && allocation.SAPMaterialDocumentYear === row.SAPMaterialDocumentYear
+            && allocation.SAPMaterialDocumentItem);
+        if (unresolvedAllocations || (row.SAPMaterialDocument && row.SAPMaterialDocumentYear
+            && !row.SAPMaterialDocumentItem && !rowItemCoveredByAllocation)) {
+            outcomes.set(id, result(row, 'One or more SAP item references are missing. Refresh the SAP item numbers before cancelling.'));
+            continue;
+        }
+        const refs = new Map();
+        const addRef = (document, year, item) => {
+            if (!document || !year || !item) return;
+            const key = `${String(year).trim()}|${String(document).trim()}|${String(item).trim()}`;
+            refs.set(key, { document: String(document), year: String(year), item: String(item).trim() });
+        };
+        addRef(row.SAPMaterialDocument, row.SAPMaterialDocumentYear, row.SAPMaterialDocumentItem);
+        for (const allocation of currentAllocations)
+            addRef(allocation.SAPMaterialDocument, allocation.SAPMaterialDocumentYear, allocation.SAPMaterialDocumentItem);
+        if (!refs.size) {
+            outcomes.set(id, result(row, 'The SAP material-document item reference is missing. Refresh the item numbers before cancelling.'));
+            continue;
+        }
+
+        let failed = false;
+        const reversalRefs = [];
+        for (const ref of refs.values()) {
+            const [year, document, item] = `${ref.year}|${ref.document}|${ref.item}`.split('|');
+            if (headerCancelled.has(`${year}|${document}`)) continue;
+            const key = `${id}|${Number(row.PostingVersion || 1)}|${year}|${document}|${item}`;
+            let record = itemCancellationByKey.get(key);
+            if (record?.Status === 'Cancelled') {
+                reversalRefs.push(record);
+                continue;
+            }
+            if (['Processing', 'Uncertain'].includes(record?.Status)) {
+                failed = true;
+                outcomes.set(id, result(row, `Cancellation of SAP item ${document}/${year}/${item} is ${record.Status.toLowerCase()}; verify SAP before retrying.`));
+                break;
+            }
+
+            try {
+                const sapItems = await s4.findDocumentItems(ref.document, ref.year, row.PostingScenario, true);
+                const sapItem = sapItems.find(itemRow => String(itemRow.MaterialDocumentItem || '').trim() === ref.item);
+                if (!sapItem) throw new Error(`SAP item ${ref.document}/${ref.year}/${ref.item} could not be verified; no cancellation was sent.`);
+                if (isCancelledSapItem(sapItem.GoodsMovementIsCancelled)) {
+                    const message = 'SAP already marks this item cancelled, but its reversal reference is not recorded locally. No duplicate cancellation was sent; reconcile the reversal document before reposting.';
+                    if (record?.ID) await UPDATE(CaseItemCancellations, record.ID).with({ Status: 'Uncertain', Message: message });
+                    else {
+                        const ID = cds.utils.uuid();
+                        await INSERT.into(CaseItemCancellations).entries({
+                            ID, Request_ID: id, PostingVersion: Number(row.PostingVersion || 1),
+                            OriginalDocument: ref.document, OriginalDocumentYear: ref.year,
+                            OriginalDocumentItem: ref.item, OriginalPostingDate: row.SAPPostingDate || null,
+                            Status: 'Uncertain', Reason: reason ? String(reason).slice(0, 255) : null, Message: message
+                        });
+                    }
+                    failed = true;
+                    outcomes.set(id, result(row, message));
+                    break;
+                }
+
+                const originalPostingDate = await s4.getMaterialDocumentPostingDate(ref.document, ref.year, row.PostingScenario);
+                if (!isIsoServiceDate(originalPostingDate))
+                    throw new Error(`Original SAP PostingDate could not be determined for ${ref.document}/${ref.year}; no cancellation was sent.`);
+
+                const base = {
+                    Request_ID: id,
+                    PostingVersion: Number(row.PostingVersion || 1),
+                    OriginalDocument: ref.document,
+                    OriginalDocumentYear: ref.year,
+                    OriginalDocumentItem: ref.item,
+                    OriginalPostingDate: originalPostingDate,
+                    Status: 'Processing',
+                    AttemptCount: Number(record?.AttemptCount || 0) + 1,
+                    Reason: reason ? String(reason).slice(0, 255) : null,
+                    Message: null
+                };
+                if (record?.ID) {
+                    await UPDATE(CaseItemCancellations, record.ID).with(base);
+                    record = { ...record, ...base };
+                } else {
+                    const ID = cds.utils.uuid();
+                    try {
+                        await INSERT.into(CaseItemCancellations).entries({ ID, ...base });
+                    } catch (insertError) {
+                        const concurrent = await SELECT.one.from(CaseItemCancellations).where({
+                            Request_ID: id,
+                            PostingVersion: Number(row.PostingVersion || 1),
+                            OriginalDocument: ref.document,
+                            OriginalDocumentYear: ref.year,
+                            OriginalDocumentItem: ref.item
+                        });
+                        if (!concurrent) {
+                            insertError.itemCancellationPersistFailed = true;
+                            throw insertError;
+                        }
+                        itemCancellationByKey.set(key, concurrent);
+                        failed = true;
+                        outcomes.set(id, result(row, `SAP item ${ref.document}/${ref.year}/${ref.item} is already being cancelled. Refresh before retrying.`));
+                        break;
+                    }
+                    record = { ID, ...base };
+                    itemCancellationByKey.set(key, record);
+                }
+
+                if (failed) break;
+
+                let cancellationSent = false;
+                let response;
+                try {
+                    cancellationSent = true;
+                    response = await s4.cancelMaterialDocumentItem({
+                        MaterialDocument: ref.document,
+                        MaterialDocumentYear: ref.year,
+                        MaterialDocumentItem: ref.item,
+                        PostingDate: originalPostingDate,
+                        PostingScenario: row.PostingScenario
+                    });
+                } catch (error) {
+                    if (error instanceof NotConfiguredError) throw error;
+                    if (cancellationSent && error.uncertain !== false) error.cancellationUncertain = true;
+                    throw error;
+                }
+                if (!response?.success) {
+                    const message = String(response?.Message || 'SAP rejected the item cancellation.').slice(0, 500);
+                    await UPDATE(CaseItemCancellations, record.ID).with({ Status: 'Failed', Message: message });
+                    failed = true;
+                    outcomes.set(id, result(row, message));
+                    break;
+                }
+                const reversalDocument = String(response.MaterialDocument || '').trim();
+                const reversalYear = String(response.MaterialDocumentYear || '').trim();
+                let reversalItem = null;
+                let reversalPostingDate = response.ReversalPostingDate || null;
+                try {
+                    reversalItem = await resolveCaseReversalItem(s4, sapItem, reversalDocument, reversalYear,
+                        response.MaterialDocumentItem, row.PostingScenario);
+                } catch (lookupError) {
+                    console.warn('[case-consumption] Could not resolve reversal item reference', lookupError.message || lookupError);
+                }
+                if (!reversalPostingDate && reversalDocument && reversalYear) {
+                    try { reversalPostingDate = await s4.getMaterialDocumentPostingDate(reversalDocument, reversalYear, row.PostingScenario); }
+                    catch { reversalPostingDate = null; }
+                }
+                let refreshedOriginals;
+                try { refreshedOriginals = await s4.findDocumentItems(ref.document, ref.year, row.PostingScenario, true); }
+                catch (verifyError) {
+                    const message = `SAP accepted cancellation but original item ${ref.document}/${ref.year}/${ref.item} could not be re-read: ${String(verifyError.message || verifyError).slice(0, 300)}`;
+                    await UPDATE(CaseItemCancellations, record.ID).with({ Status: 'Uncertain', ReversalDocument: reversalDocument || null,
+                        ReversalDocumentYear: reversalYear || null, ReversalDocumentItem: reversalItem || null,
+                        ReversalPostingDate: reversalPostingDate || null, Message: message });
+                    failed = true;
+                    outcomes.set(id, result(row, message));
+                    break;
+                }
+                const refreshedOriginal = refreshedOriginals.find(itemRow => String(itemRow.MaterialDocumentItem || '').trim() === ref.item);
+                if (!isCancelledSapItem(refreshedOriginal?.GoodsMovementIsCancelled) || !reversalDocument || !reversalYear
+                    || !reversalItem || !reversalPostingDate) {
+                    const message = `SAP item cancellation for ${ref.document}/${ref.year}/${ref.item} could not be verified with its original and reversal document item references.`;
+                    await UPDATE(CaseItemCancellations, record.ID).with({ Status: 'Uncertain', ReversalDocument: reversalDocument || null,
+                        ReversalDocumentYear: reversalYear || null, ReversalDocumentItem: reversalItem || null,
+                        ReversalPostingDate: reversalPostingDate || null, Message: message });
+                    failed = true;
+                    outcomes.set(id, result(row, message));
+                    break;
+                }
+                const values = {
+                    Status: 'Cancelled',
+                    ReversalDocument: reversalDocument,
+                    ReversalDocumentYear: reversalYear,
+                    ReversalDocumentItem: reversalItem,
+                    ReversalPostingDate: reversalPostingDate,
+                    Message: String(response.Message || 'SAP material-document item cancelled successfully.').slice(0, 500)
+                };
+                await UPDATE(CaseItemCancellations, record.ID).with(values);
+                record = { ...record, ...values };
+                itemCancellationByKey.set(key, record);
+                reversalRefs.push(record);
+            } catch (error) {
+                if (error.itemCancellationPersistFailed) {
+                    failed = true;
+                    outcomes.set(id, result(row, `The item-cancellation audit record could not be saved, so no SAP cancellation was sent: ${String(error.message || error).slice(0, 300)}`));
+                    break;
+                }
+                const status = error.cancellationUncertain ? 'Uncertain' : 'Failed';
+                const message = String(error.message || error).slice(0, 500);
+                if (record?.ID) await UPDATE(CaseItemCancellations, record.ID).with({ Status: status, Message: message });
+                else {
+                    const ID = cds.utils.uuid();
+                    const values = {
+                        ID, Request_ID: id, PostingVersion: Number(row.PostingVersion || 1),
+                        OriginalDocument: ref.document, OriginalDocumentYear: ref.year,
+                        OriginalDocumentItem: ref.item, Status: status,
+                        Reason: reason ? String(reason).slice(0, 255) : null, Message: message
+                    };
+                    await INSERT.into(CaseItemCancellations).entries(values);
+                    itemCancellationByKey.set(key, values);
+                }
+                failed = true;
+                outcomes.set(id, result(row, message));
+                break;
+            }
+        }
+
+        if (!failed) {
+            const refsCancelled = [...refs.values()].every(ref => headerCancelled.has(`${ref.year}|${ref.document}`)
+                || itemCancellationByKey.get(`${id}|${Number(row.PostingVersion || 1)}|${ref.year}|${ref.document}|${ref.item}`)?.Status === 'Cancelled');
+            if (refsCancelled) {
+                const firstReversal = reversalRefs.find(item => item.ReversalDocument);
+                await postingHistory.markRequestVersionReversed({
+                    requestId: id, postingVersion: row.PostingVersion,
+                    originalPostingDate: row.SAPPostingDate,
+                    reversalDocument: firstReversal?.ReversalDocument,
+                    reversalYear: firstReversal?.ReversalDocumentYear,
+                    reversalPostingDate: firstReversal?.ReversalPostingDate
+                });
+                reopenedIds.push(id);
+                outcomes.set(id, result(row, 'All SAP items for the case were cancelled successfully. Recalculating the case for reposting.'));
+            }
+        }
+        if (failed && !outcomes.has(id)) outcomes.set(id, result(row, 'One or more SAP items could not be cancelled. The case remains posted and cannot be reposted yet.'));
+    }
+
+    const reopened = await reopenCancelledRows(reopenedIds);
+    if (reopened.length) {
+        const recalculated = await calculateRows(reopened);
+        for (const item of recalculated) outcomes.set(item.ID, item);
+    }
+    return requestedIds.map(id => outcomes.get(id) || { ID: id, Status: 'NotFound', Message: 'Case was not found.' });
 }
 
 // ---------------------------------------------------------------- posting
@@ -510,7 +874,8 @@ async function postSelected(ids) {
                     await SELECT.one.from(E().MovementTypeConfig).where({ Scenario: row.PostingScenario }));
             }
             const movement = movementByScenario.get(row.PostingScenario);
-            const allocations = await SELECT.from(BatchAllocations).where({ Request_ID: row.ID }).orderBy('Sequence');
+            const allocations = (await SELECT.from(BatchAllocations).where({ Request_ID: row.ID }).orderBy('Sequence'))
+                .filter(allocation => allocation.IsCurrent !== false);
             const planned = allocations.length ? allocations.map(allocation => ({
                 allocation,
                 quantity: allocation.Quantity ?? allocation.Vials, unit: allocation.Unit || row.PostingUnit, batch: allocation.Batch,
@@ -524,7 +889,7 @@ async function postSelected(ids) {
                 GoodsMovementType: movement.GoodsMovementType,
                 Material: row.Material, Plant: row.Plant, StorageLocation: row.StorageLocation,
                 Quantity: line.quantity, EntryUnit: line.unit, ...(line.batch ? { Batch: line.batch } : {}),
-                CaseId: row.CaseId, Hospital: row.Hospital, Modality: row.Modality
+                CaseId: row.CaseId, Hospital: row.Hospital, Modality: row.Modality, Equipment: ''
             });
             planByRequest.set(row.ID, { row, planned, start, count: planned.length });
         }
@@ -613,14 +978,27 @@ async function postSelected(ids) {
             await UPDATE(ConsumptionRequests, row.ID).with({
                 Status: 'Posted', ErrorMessage: itemWarning,
                 SAPMaterialDocument: response.MaterialDocument, SAPMaterialDocumentYear: response.MaterialDocumentYear,
+                SAPPostingDate: serviceDate,
                 SAPMaterialDocumentItem: firstItem, DailyGroupKey: dailyGroupKey,
                 PrimaryDocumentReference: `${response.MaterialDocument}/${response.MaterialDocumentYear}/${firstItem || ''}`,
                 ...(plan.planned.some(line => line.allocation) ? { BatchDetails: batchDetails } : {})
             });
             await INSERT.into(PostingLogs).entries({
                 Request_ID: row.ID, Scenario: row.PostingScenario,
+                PostingVersion: Number(row.PostingVersion || 1),
                 IdempotencyKey: groupKey, Outcome: 'Success', Message: message.slice(0, 500),
-                SAPMaterialDocument: response.MaterialDocument, SAPMaterialDocumentYear: response.MaterialDocumentYear
+                SAPMaterialDocument: response.MaterialDocument, SAPMaterialDocumentYear: response.MaterialDocumentYear,
+                SAPMaterialDocumentItem: firstItem
+            });
+            await postingHistory.recordPosting({
+                requestId: row.ID,
+                postingVersion: row.PostingVersion,
+                scenario: row.PostingScenario,
+                document: response.MaterialDocument,
+                year: response.MaterialDocumentYear,
+                item: firstItem,
+                items: assigned,
+                postingDate: serviceDate
             });
             resultById.set(row.ID, result({
                 ...row, Status: 'Posted', SAPMaterialDocument: response.MaterialDocument,
@@ -678,7 +1056,8 @@ async function refreshSapDocumentItems({ dateFrom, dateTo } = {}) {
     const candidates = [];
     for (const row of posted) {
         if (!row.SAPMaterialDocument || !row.SAPMaterialDocumentYear || !remotePostingEnabled(row.PostingScenario)) continue;
-        const allocations = await SELECT.from(BatchAllocations).where({ Request_ID: row.ID }).orderBy('Sequence');
+        const allocations = (await SELECT.from(BatchAllocations).where({ Request_ID: row.ID }).orderBy('Sequence'))
+            .filter(allocation => allocation.IsCurrent !== false);
         if (!row.SAPMaterialDocumentItem || allocations.some(allocation => !allocation.SAPMaterialDocumentItem))
             candidates.push({ ...fromCodeFields(row), allocations });
     }
@@ -765,6 +1144,8 @@ async function determinePowderBatch({ material, hospital, modality, vials }) {
 }
 
 module.exports = {
-    receiveFromRis, prepareRow, calculateRows, postSelected, refreshSapDocumentItems,
+    receiveFromRis, prepareRow, calculateRows, postSelected, cancelCaseItems, refreshSapDocumentItems,
+    reopenCancelledRows,
+    attachPostingHistory: postingHistory.attachToCases,
     determineLiquidBatch, determinePowderBatch, OPEN
 };

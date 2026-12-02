@@ -1,0 +1,49 @@
+<core:FragmentDefinition xmlns="sap.m" xmlns:core="sap.ui.core">
+  <Popover title="SAP Document History" placement="Auto" contentWidth="32rem"
+    class="aamlPostingHistoryPopover" showHeader="true">
+    <VBox class="aamlPostingHistoryContent" width="100%" alignItems="Center">
+      <Text text="{postingHistory>/Context}" class="aamlPostingHistoryContext" wrapping="true"
+        textAlign="Center" visible="{= !!${postingHistory>/Context} }"/>
+      <List items="{postingHistory>/Cycles}" showSeparators="None" width="100%" class="aamlPostingHistoryCycles">
+        <CustomListItem class="aamlPostingHistoryCycleItem">
+          <VBox class="aamlPostingHistoryCycle" width="100%" alignItems="Center">
+            <HBox alignItems="Center" justifyContent="Center" wrap="Wrap" class="aamlPostingHistoryCycleHeader">
+              <Title text="{postingHistory>Heading}" level="H4" textAlign="Center"/>
+              <ObjectStatus text="{postingHistory>StatusText}" state="{postingHistory>StatusState}"/>
+            </HBox>
+            <VBox visible="{postingHistory>HasOriginalReference}" class="aamlPostingHistorySection" width="100%" alignItems="Center">
+              <Label text="Original posting" class="aamlPostingHistoryLabel" textAlign="Center"/>
+              <Text text="{postingHistory>OriginalReference}" class="aamlPostingHistoryReference" wrapping="true" textAlign="Center"/>
+              <Text text="{postingHistory>OriginalPostingDate}" class="aamlPostingHistoryDate" wrapping="true"
+                textAlign="Center" visible="{postingHistory>HasOriginalPostingDate}"/>
+            </VBox>
+            <VBox visible="{postingHistory>HasReversalReference}" class="aamlPostingHistorySection aamlPostingHistoryReversal" width="100%" alignItems="Center">
+              <Label text="Reversal posting" class="aamlPostingHistoryLabel" textAlign="Center"/>
+              <Text text="{postingHistory>ReversalReference}" class="aamlPostingHistoryReference" wrapping="true" textAlign="Center"/>
+              <Text text="{postingHistory>ReversalPostingDate}" class="aamlPostingHistoryDate" wrapping="true"
+                textAlign="Center" visible="{postingHistory>HasReversalPostingDate}"/>
+            </VBox>
+            <Text text="{postingHistory>LegacyText}" class="aamlPostingHistoryLegacy" wrapping="true"
+              textAlign="Center" visible="{= !!${postingHistory>LegacyText} }"/>
+            <List items="{postingHistory>ItemCancellations}" showSeparators="Inner" width="100%"
+              class="aamlPostingHistoryItems" visible="{postingHistory>HasItemCancellations}">
+              <CustomListItem>
+                <VBox class="aamlPostingHistoryItem" width="100%" alignItems="Center">
+                  <HBox alignItems="Center" justifyContent="Center" class="aamlPostingHistoryCycleHeader">
+                    <ObjectStatus text="{postingHistory>Heading}" state="{postingHistory>StatusState}"/>
+                  </HBox>
+                  <Text text="{postingHistory>ReversalReference}" class="aamlPostingHistoryReference" wrapping="true"
+                    textAlign="Center" visible="{= !!${postingHistory>ReversalReference} }"/>
+                  <Text text="{postingHistory>ReversalPostingDate}" class="aamlPostingHistoryDate" wrapping="true"
+                    textAlign="Center" visible="{= !!${postingHistory>ReversalPostingDate} }"/>
+                  <Text text="{postingHistory>Message}" class="aamlPostingHistoryMessage" wrapping="true"
+                    textAlign="Center" visible="{= !!${postingHistory>Message} }"/>
+                </VBox>
+              </CustomListItem>
+            </List>
+          </VBox>
+        </CustomListItem>
+      </List>
+    </VBox>
+  </Popover>
+</core:FragmentDefinition>

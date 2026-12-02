@@ -27,7 +27,8 @@ async function computeWaste(serviceDate) {
   const rows = await SELECT.from(ConsumptionRequests).where({ ServiceDate: serviceDate, MaterialClass: { in: NUCLEAR }, Status: 'Posted' });
   const groups = new Map();
   for (const row of rows) {
-    for (const a of await SELECT.from(BatchAllocations).where({ Request_ID: row.ID })) {
+    for (const a of (await SELECT.from(BatchAllocations).where({ Request_ID: row.ID }))
+      .filter(allocation => allocation.IsCurrent !== false)) {
       const k = `${row.Material}|${row.Plant}|${row.StorageLocation}|${a.Batch}`;
       if (!groups.has(k)) groups.set(k, { row, batch: a.Batch, items: [] });
       groups.get(k).items.push({ row, vials: Number(a.Quantity ?? a.Vials), mci: Number(a.Mci ?? 0) });
@@ -173,7 +174,7 @@ async function postWaste(close) {
   }
   const caseField = String(cfg().s4?.goodsIssueCaseLookupField || 'YY1_CaseID_MMI');
   const usedItems = new Set();
-  await UPDATE(DailyCloses, close.ID).with({ Status: 'Posted', ErrorMessage: null, SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear });
+  await UPDATE(DailyCloses, close.ID).with({ Status: 'Posted', ErrorMessage: null, SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear, SAPPostingDate: postingDate });
   for (let i = 0; i < allocs.length; i++) {
     let sapItem = postedItems[i];
     if (postedItems.length && !res.Items?.length) {

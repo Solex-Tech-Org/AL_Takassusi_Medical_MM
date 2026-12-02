@@ -392,10 +392,12 @@ class RemoteS4MaterialApi {
                 const hospital = item.Hospital ?? payload.Hospital;
                 const modality = item.Modality ?? payload.Modality;
                 const scanType = item.ScanType ?? payload.ScanType;
+                const equipment = item.Equipment ?? payload.Equipment;
                 if (caseId) row.CaseId = caseId;
                 if (hospital) row.Hospital = hospital;
                 if (modality) row.Modality = modality;
                 if (scanType) row.ScanType = scanType;
+                if (equipment !== undefined && equipment !== null) row.Equipment = String(equipment);
                 return row;
             })
         };
@@ -653,7 +655,7 @@ class RemoteS4MaterialApi {
         };
     }
 
-    async findDocumentItems(document, year, scenario) {
+    async findDocumentItems(document, year, scenario, includeCancelled = false) {
         const config = cfg();
         const path = String(config.goodsIssueCaseLookupPath || '').trim();
         const field = String(config.goodsIssueCaseLookupField || '').trim();
@@ -667,8 +669,129 @@ class RemoteS4MaterialApi {
         const select = fields.join(',');
         const rows = await remoteRows(SERVICES.document,
             `${path}?$filter=${encodeURIComponent(filter)}&$select=${encodeURIComponent(select)}&$format=json`);
-        return rows.filter(row => !bool(row.GoodsMovementIsCancelled))
+        return (includeCancelled ? rows : rows.filter(row => !bool(row.GoodsMovementIsCancelled)))
             .sort((left, right) => Number(left.MaterialDocumentItem || 0) - Number(right.MaterialDocumentItem || 0));
+    }
+
+    async getMaterialDocumentPostingDate(document, year) {
+        const config = cfg();
+        const path = String(config.materialDocumentHeaderPath || '/A_MaterialDocumentHeader').trim();
+        if (!path.startsWith('/') || path === '/') {
+            throw new NotConfiguredError('S/4 material-document header path is not configured');
+        }
+        const key = `${path}(MaterialDocumentYear='${escapeOData(year)}',MaterialDocument='${escapeOData(document)}')`;
+        const response = await remoteRows(SERVICES.document, `${key}?$select=MaterialDocument,MaterialDocumentYear,PostingDate&$format=json`);
+        const header = response[0];
+        return dateOnly(header?.PostingDate) || null;
+    }
+
+    /** Header cancellation uses SAP's standard Cancel function import with query parameters only. */
+    async cancelMaterialDocument({ MaterialDocument, MaterialDocumentYear, PostingDate }) {
+        const path = String(cfg().materialDocumentCancelPath || '/Cancel').trim();
+        if (!path.startsWith('/') || path === '/') {
+            throw new NotConfiguredError('S/4 material-document cancellation path is not configured');
+        }
+        const date = String(PostingDate || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            throw new NotConfiguredError('The original SAP PostingDate is required for material-document cancellation');
+        }
+        const query = [
+            `MaterialDocumentYear='${escapeOData(MaterialDocumentYear)}'`,
+            `MaterialDocument='${escapeOData(MaterialDocument)}'`,
+            `PostingDate=datetime'${date}T00:00:00'`
+        ].join('&');
+        const api = await cds.connect.to(SERVICES.document);
+        let response;
+        try {
+            response = await api.send('POST', `${path}?${query}`, undefined, { accept: 'application/json' });
+        } catch (error) {
+            const statusCandidates = [error.reason?.response?.status, error.response?.status, error.reason?.statusCode,
+                error.reason?.status, /status (\d{3})/i.exec(String(error.message || error.reason?.message || ''))?.[1],
+                error.statusCode, error.status].map(Number).filter(Number.isFinite);
+            const status = statusCandidates.find(code => code >= 400 && code < 500) ?? statusCandidates[0];
+            const headers = error.response?.headers || error.reason?.response?.headers;
+            const body = error.response?.body || error.response?.data || error.reason?.response?.body
+                || error.reason?.response?.data || error.reason?.body || error.body;
+            const sapMessage = sapMessageFrom(headers, body);
+            if (status >= 400 && status < 500 && status !== 408) {
+                return { success: false, Message: String(sapMessage || error.message || `SAP rejected cancellation (HTTP ${status})`) };
+            }
+            error.uncertain = true;
+            if (sapMessage) error.sapMessage = sapMessage;
+            throw error;
+        }
+        const responseData = response?.data ?? response;
+        const envelope = resultOf(responseData);
+        const result = envelope.Cancel || envelope.cancel || envelope.CancelResult || envelope;
+        const header = result.MaterialDocumentHeader || result;
+        const apiStatus = String(result.Status || result.status || header.Status || '').trim().toUpperCase();
+        if (apiStatus === 'ERROR') {
+            return { success: false, Message: result.Message || sapMessageFrom(response?.headers, responseData) || 'SAP rejected the cancellation.' };
+        }
+        return {
+            success: true,
+            MaterialDocument: header.MaterialDocument || header.ReversalDocument || header.ReversalMaterialDocument || null,
+            MaterialDocumentYear: header.MaterialDocumentYear || header.ReversalDocumentYear || header.ReversalMaterialDocumentYear || null,
+            ReversalPostingDate: dateOnly(header.PostingDate || header.ReversalPostingDate) || null,
+            Message: result.Message || sapMessageFrom(response?.headers, responseData) || 'SAP material document cancelled successfully.'
+        };
+    }
+
+    /** Cancel one material-document item through SAP's CancelItem function import. */
+    async cancelMaterialDocumentItem({ MaterialDocument, MaterialDocumentYear, MaterialDocumentItem, PostingDate }) {
+        const path = String(cfg().materialDocumentCancelItemPath || '/CancelItem').trim();
+        if (!path.startsWith('/') || path === '/') {
+            throw new NotConfiguredError('S/4 material-document item cancellation path is not configured');
+        }
+        const date = String(PostingDate || '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+            throw new NotConfiguredError('The original SAP PostingDate is required for material-document item cancellation');
+        }
+        if (!MaterialDocument || !MaterialDocumentYear || !MaterialDocumentItem) {
+            throw new NotConfiguredError('SAP material document, year, and item are required for item cancellation');
+        }
+        const query = [
+            `MaterialDocumentYear='${escapeOData(MaterialDocumentYear)}'`,
+            `MaterialDocument='${escapeOData(MaterialDocument)}'`,
+            `MaterialDocumentItem='${escapeOData(MaterialDocumentItem)}'`,
+            `PostingDate=datetime'${date}T00:00:00'`
+        ].join('&');
+        const api = await cds.connect.to(SERVICES.document);
+        let response;
+        try {
+            response = await api.send('POST', `${path}?${query}`, undefined, { accept: 'application/json' });
+        } catch (error) {
+            const statusCandidates = [error.reason?.response?.status, error.response?.status, error.reason?.statusCode,
+                error.reason?.status, /status (\d{3})/i.exec(String(error.message || error.reason?.message || ''))?.[1],
+                error.statusCode, error.status].map(Number).filter(Number.isFinite);
+            const status = statusCandidates.find(code => code >= 400 && code < 500) ?? statusCandidates[0];
+            const headers = error.response?.headers || error.reason?.response?.headers;
+            const body = error.response?.body || error.response?.data || error.reason?.response?.body
+                || error.reason?.response?.data || error.reason?.body || error.body;
+            const sapMessage = sapMessageFrom(headers, body);
+            if (status >= 400 && status < 500 && status !== 408) {
+                return { success: false, Message: String(sapMessage || error.message || `SAP rejected item cancellation (HTTP ${status})`) };
+            }
+            error.uncertain = true;
+            if (sapMessage) error.sapMessage = sapMessage;
+            throw error;
+        }
+        const responseData = response?.data ?? response;
+        const envelope = resultOf(responseData);
+        const result = envelope.CancelItem || envelope.cancelItem || envelope.CancelItemResult || envelope;
+        const header = result.MaterialDocumentHeader || result;
+        const apiStatus = String(result.Status || result.status || header.Status || '').trim().toUpperCase();
+        if (apiStatus === 'ERROR') {
+            return { success: false, Message: result.Message || sapMessageFrom(response?.headers, responseData) || 'SAP rejected the item cancellation.' };
+        }
+        return {
+            success: true,
+            MaterialDocument: header.MaterialDocument || header.ReversalDocument || header.ReversalMaterialDocument || null,
+            MaterialDocumentYear: header.MaterialDocumentYear || header.ReversalDocumentYear || header.ReversalMaterialDocumentYear || null,
+            MaterialDocumentItem: result.MaterialDocumentItem || result.ReversalDocumentItem || result.ReversalMaterialDocumentItem || null,
+            ReversalPostingDate: dateOnly(header.PostingDate || header.ReversalPostingDate) || null,
+            Message: result.Message || sapMessageFrom(response?.headers, responseData) || 'SAP material document item cancelled successfully.'
+        };
     }
 
     async listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType }) {
@@ -793,6 +916,7 @@ class RemoteS4MaterialApi {
 class MockS4MaterialApi {
     constructor() {
         this.byKey = new Map();
+        this.documents = new Map();
         this.seq = 4900000000;
         this.year = String(new Date().getFullYear());
     }
@@ -841,7 +965,93 @@ class MockS4MaterialApi {
             Message: 'Mock posting successful'
         };
         this.byKey.set(payload.IdempotencyKey, result);
+        this.documents.set(`${result.MaterialDocumentYear}|${result.MaterialDocument}`, {
+            result,
+            PostingDate: dateOnly(payload.PostingDate) || null,
+            PostingScenario: payload.PostingScenario,
+            Items: payload.Items.map((item, index) => ({
+                ...item,
+                MaterialDocument: result.MaterialDocument,
+                MaterialDocumentYear: result.MaterialDocumentYear,
+                MaterialDocumentItem: result.Items[index]?.MaterialDocumentItem,
+                GoodsMovementIsCancelled: false
+            })),
+            Cancelled: false
+        });
         return result;
+    }
+
+    async getMaterialDocumentPostingDate(document, year) {
+        return this.documents.get(`${year}|${document}`)?.PostingDate || null;
+    }
+
+    async findDocumentItems(document, year, scenario, includeCancelled = false) {
+        const stored = this.documents.get(`${year}|${document}`);
+        if (!stored) return [];
+        return includeCancelled ? stored.Items : stored.Items.filter(item => !item.GoodsMovementIsCancelled);
+    }
+
+    async cancelMaterialDocument({ MaterialDocument, MaterialDocumentYear, PostingDate }) {
+        const stored = this.documents.get(`${MaterialDocumentYear}|${MaterialDocument}`);
+        if (!stored) return { success: false, Message: `Mock SAP document ${MaterialDocument}/${MaterialDocumentYear} was not found.` };
+        if (stored.Cancelled) return { success: false, Message: `Mock SAP document ${MaterialDocument}/${MaterialDocumentYear} is already cancelled.` };
+        if (stored.PostingDate && stored.PostingDate !== String(PostingDate || '').slice(0, 10)) {
+            return { success: false, Message: 'The cancellation PostingDate does not match the original SAP posting date.' };
+        }
+        stored.Cancelled = true;
+        stored.Items.forEach(item => { item.GoodsMovementIsCancelled = true; });
+        const reversalDocument = String(++this.seq);
+        this.documents.set(`${this.year}|${reversalDocument}`, {
+            PostingDate: stored.PostingDate || String(PostingDate || '').slice(0, 10) || null,
+            PostingScenario: stored.PostingScenario,
+            Items: stored.Items.map(item => ({ ...item, MaterialDocument: reversalDocument,
+                MaterialDocumentYear: this.year, GoodsMovementIsCancelled: false })),
+            Cancelled: false
+        });
+        return {
+            success: true,
+            MaterialDocument: reversalDocument,
+            MaterialDocumentYear: this.year,
+            ReversalPostingDate: stored.PostingDate || String(PostingDate || '').slice(0, 10) || null,
+            Message: 'Mock SAP material document cancelled successfully.'
+        };
+    }
+
+    async cancelMaterialDocumentItem({ MaterialDocument, MaterialDocumentYear, MaterialDocumentItem, PostingDate }) {
+        const stored = this.documents.get(`${MaterialDocumentYear}|${MaterialDocument}`);
+        if (!stored) return { success: false, Message: `Mock SAP document ${MaterialDocument}/${MaterialDocumentYear} was not found.` };
+        const item = stored.Items.find(row => String(row.MaterialDocumentItem || '') === String(MaterialDocumentItem || ''));
+        if (!item) return { success: false, Message: `Mock SAP item ${MaterialDocumentItem} was not found in ${MaterialDocument}/${MaterialDocumentYear}.` };
+        if (item.GoodsMovementIsCancelled) return { success: false, Message: `Mock SAP item ${MaterialDocument}/${MaterialDocumentYear}/${MaterialDocumentItem} is already cancelled.` };
+        if (stored.PostingDate && stored.PostingDate !== String(PostingDate || '').slice(0, 10)) {
+            return { success: false, Message: 'The cancellation PostingDate does not match the original SAP posting date.' };
+        }
+        item.GoodsMovementIsCancelled = true;
+        stored.Cancelled = stored.Items.every(row => Boolean(row.GoodsMovementIsCancelled));
+        const reversalDocument = String(++this.seq);
+        const reversalItem = {
+            ...item,
+            MaterialDocument: reversalDocument,
+            MaterialDocumentYear: this.year,
+            MaterialDocumentItem: String(item.MaterialDocumentItem),
+            GoodsMovementIsCancelled: false
+        };
+        if (Number.isFinite(Number(reversalItem.QuantityInBaseUnit)))
+            reversalItem.QuantityInBaseUnit = -Math.abs(Number(reversalItem.QuantityInBaseUnit));
+        this.documents.set(`${this.year}|${reversalDocument}`, {
+            PostingDate: stored.PostingDate || String(PostingDate || '').slice(0, 10) || null,
+            PostingScenario: stored.PostingScenario,
+            Items: [reversalItem],
+            Cancelled: false
+        });
+        return {
+            success: true,
+            MaterialDocument: reversalDocument,
+            MaterialDocumentYear: this.year,
+            MaterialDocumentItem: String(MaterialDocumentItem),
+            ReversalPostingDate: stored.PostingDate || String(PostingDate || '').slice(0, 10) || null,
+            Message: 'Mock SAP material document item cancelled successfully.'
+        };
     }
 
 }
@@ -888,9 +1098,21 @@ class ConfiguredS4MaterialApi {
         return this._writer(scenario).findResultByCaseId(key, scenario, caseId);
     }
 
-    findDocumentItems(document, year, scenario) {
+    findDocumentItems(document, year, scenario, includeCancelled = false) {
         const writer = this._writer(scenario);
-        return writer.findDocumentItems ? writer.findDocumentItems(document, year, scenario) : Promise.resolve([]);
+        return writer.findDocumentItems ? writer.findDocumentItems(document, year, scenario, includeCancelled) : Promise.resolve([]);
+    }
+
+    getMaterialDocumentPostingDate(document, year, scenario) {
+        return this._writer(scenario).getMaterialDocumentPostingDate(document, year, scenario);
+    }
+
+    cancelMaterialDocument(args) {
+        return this._writer(args.PostingScenario).cancelMaterialDocument(args);
+    }
+
+    cancelMaterialDocumentItem(args) {
+        return this._writer(args.PostingScenario).cancelMaterialDocumentItem(args);
     }
 
     listMaterialDocumentItems(args) {

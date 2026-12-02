@@ -82,6 +82,7 @@ entity ConsumptionRequests : cuid, managed {
     SAPMaterialDocument      : String(10);
     SAPMaterialDocumentYear  : String(4);
     SAPMaterialDocumentItem  : String(6);
+    SAPPostingDate            : Date;
     // --- technical (not exposed to normal UI) ---
     PostingScenario          : PostingScenario;
     PostingCategory          : PostingCategory;
@@ -100,6 +101,8 @@ entity ConsumptionRequests : cuid, managed {
     BatchExpiryDetails       : String(1000); // S/4 SLED per selected batch
     BatchAllocations         : Composition of many BatchAllocations
                                    on BatchAllocations.Request = $self;
+    PostingHistory           : Composition of many CasePostingHistory
+                                   on PostingHistory.Request = $self;
     PostingLogs              : Composition of many PostingLogs
                                    on PostingLogs.Request = $self;
     ValidationEvents         : Composition of many ValidationEvents
@@ -110,6 +113,7 @@ entity ConsumptionRequests : cuid, managed {
 entity BatchAllocations : cuid {
     Request                 : Association to ConsumptionRequests;
     Sequence                : Integer;
+    IsCurrent               : Boolean default true;
     Batch                   : String(40);
     ShelfLifeExpirationDate : Date;
     Quantity                : Qty;
@@ -134,11 +138,13 @@ entity PostingLogs : cuid, managed {
     DailyClose              : Association to DailyCloses;
     Shared                  : Association to SharedConsumptions;
     Scenario                : PostingScenario;
+    PostingVersion          : Integer;
     IdempotencyKey          : String(80);
     Outcome                 : String(20); // Success | BusinessError | TechnicalError
     Message                 : String(500);
     SAPMaterialDocument     : String(10);
     SAPMaterialDocumentYear : String(4);
+    SAPMaterialDocumentItem : String(6);
 }
 
 // ---------------------------------------------------------------
@@ -166,6 +172,7 @@ entity DailyCloses : cuid, managed {
     IdempotencyKey          : String(80);
     SAPMaterialDocument     : String(10);
     SAPMaterialDocumentYear : String(4);
+    SAPPostingDate           : Date;
     Allocations             : Composition of many WasteAllocations
                                   on Allocations.DailyClose = $self;
 }
@@ -203,6 +210,60 @@ entity Reversals : cuid, managed {
     ReversalDocumentYear : String(4);
     Reason               : String(255);
     ReplacementPosting   : String(40);
+}
+
+// Tracks each header-level cancellation independently so retries skip documents
+// that SAP has already reversed and ambiguous transport outcomes are not replayed.
+@assert.unique: {DocumentKey: [OriginalDocumentYear, OriginalDocument]}
+entity DocumentCancellations : cuid, managed {
+    Session                 : Association to ConsumptionSessions;
+    Scope                   : String(10); // Primary | Waste
+    OriginalDocument        : String(10);
+    OriginalDocumentYear    : String(4);
+    OriginalPostingDate     : Date;
+    ReversalDocument        : String(10);
+    ReversalDocumentYear    : String(4);
+    ReversalPostingDate     : Date;
+    Status                  : String(20); // Processing | Cancelled | Failed | Uncertain | Blocked
+    AttemptCount            : Integer default 0;
+    Message                 : String(500);
+}
+
+// Keep every successful primary posting version after its live SAP reference is cleared.
+@assert.unique: {RequestVersion: [Request, PostingVersion]}
+entity CasePostingHistory : cuid, managed {
+    Request                 : Association to ConsumptionRequests;
+    PostingVersion          : Integer;
+    Scenario                : PostingScenario;
+    OriginalDocument        : String(10);
+    OriginalDocumentYear    : String(4);
+    OriginalDocumentItem    : String(6);
+    OriginalDocumentItems   : String(1000);
+    OriginalPostingDate     : Date;
+    Status                  : String(20); // Posted | Reversed
+    ReversalDocument        : String(10);
+    ReversalDocumentYear    : String(4);
+    ReversalPostingDate     : Date;
+}
+
+// Individual case-item reversals. A single SAP material document can contain
+// cases that remain posted, so item cancellations need their own audit rows.
+@assert.unique: {RequestPostingItem: [Request, PostingVersion, OriginalDocumentYear, OriginalDocument, OriginalDocumentItem]}
+entity CaseItemCancellations : cuid, managed {
+    Request                 : Association to ConsumptionRequests;
+    PostingVersion          : Integer;
+    OriginalDocument        : String(10);
+    OriginalDocumentYear    : String(4);
+    OriginalDocumentItem    : String(6);
+    OriginalPostingDate     : Date;
+    ReversalDocument        : String(10);
+    ReversalDocumentYear    : String(4);
+    ReversalDocumentItem    : String(6);
+    ReversalPostingDate     : Date;
+    Status                  : String(20); // Processing | Cancelled | Failed | Uncertain
+    AttemptCount            : Integer default 0;
+    Reason                  : String(255);
+    Message                 : String(500);
 }
 
 // ---------------- Shared Nursing ----------------

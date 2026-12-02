@@ -239,7 +239,7 @@ sap.ui.define([
                     "ID,SessionNo,DateFrom,DateTo,createdAt,TotalCases,PostedCases,RemainingCases,SessionStatus");
                 const cases = await this._readAll(model, "/ConsumptionTechnical",
                     "CaseId,ProcedureCode,RISMaterialCode,ServiceDate,Material,MaterialDescription,MaterialClass,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem",
-                    { $expand: "Hospital($select=Code),Modality($select=Code),BatchAllocations($select=Sequence,SAPMaterialDocumentItem)" });
+                    { $expand: "Hospital($select=Code),Modality($select=Code),BatchAllocations($select=Sequence,SAPMaterialDocumentItem,IsCurrent)" });
                 if (!sessions.length && !cases.length) { return MessageToast.show(this.getText("exportNoData")); }
 
                 const sessionForDate = date => sessions.find(session => date >= session.DateFrom && date <= session.DateTo);
@@ -310,7 +310,9 @@ sap.ui.define([
         },
 
         _sapDocumentItems: function (row) {
-            const allocations = Array.isArray(row.BatchAllocations) ? row.BatchAllocations : [];
+            const allocations = Array.isArray(row.BatchAllocations)
+                ? row.BatchAllocations.filter(allocation => allocation.IsCurrent !== false)
+                : [];
             const allocationItems = allocations
                 .map(allocation => String(allocation.SAPMaterialDocumentItem || "").trim())
                 .filter(Boolean);
@@ -378,6 +380,58 @@ sap.ui.define([
             }
         },
 
+        /** Cancel every unique SAP document linked to this Case Consumption transaction. */
+        onCancelSession: function (oEvent) {
+            const session = oEvent.getSource().getBindingContext("view").getObject();
+            if (!session.CanCancel || this._cancellingSessionId) { return; }
+            const action = this.getText("cancelSessionAction");
+            MessageBox.warning(this.getText("confirmCancelSession", [
+                session.SessionNo, session.CancellableDocuments || 0
+            ]), {
+                title: this.getText("cancelSessionTitle"),
+                styleClass: "aamlCancelConfirm",
+                actions: [action, MessageBox.Action.CANCEL],
+                emphasizedAction: action,
+                onClose: selected => {
+                    if (selected === action) { this._cancelSession(session); }
+                }
+            });
+        },
+
+        _cancelSession: async function (session) {
+            if (this._cancellingSessionId) { return; }
+            this._cancellingSessionId = session.ID;
+            this.getView().getModel("view").setProperty("/busy", true);
+            try {
+                const result = await this.callAction("cancelSession", { ID: session.ID });
+                await this._loadSessions();
+                if (result.Status === "Cancelled") {
+                    const refreshed = (this.getView().getModel("view").getProperty("/Sessions") || [])
+                        .find(item => item.ID === session.ID);
+                    const stillPosted = Number(refreshed && refreshed.PostedCases || 0) > 0;
+                    const syncWarning = /local case status|case recalculation needs attention|could not be synchronized/i
+                        .test(String(result.Message || ""));
+                    if (stillPosted || syncWarning) {
+                        const message = syncWarning && result.Message
+                            ? result.Message
+                            : this.getText("cancelSessionLocalSyncWarning", [Number(refreshed && refreshed.PostedCases || 0)]);
+                        MessageBox.warning(message, { title: this.getText("cancelSessionLocalSyncWarningTitle") });
+                    } else {
+                        MessageToast.show(this.getText("cancelSessionSuccess", [result.CancelledDocuments, result.SessionNo]));
+                    }
+                } else {
+                    MessageBox.warning(result.Message || this.getText("cancelSessionIncomplete"), {
+                        title: this.getText(result.Status === "Cancellation Failed" ? "cancelSessionFailedTitle" : "cancelSessionIncompleteTitle")
+                    });
+                }
+            } catch (e) {
+                this.showError(e);
+            } finally {
+                this._cancellingSessionId = null;
+                this.getView().getModel("view").setProperty("/busy", false);
+            }
+        },
+
         /* ---------------- Filters: Transaction ID + Date + Status ---------------- */
 
         /** Clear يتفعّل لو أي فلتر فيه قيمة. */
@@ -388,19 +442,13 @@ sap.ui.define([
             this.getView().getModel("view").setProperty("/canClear", has);
         },
 
-        /** Apply the status selection immediately so choosing All restores every matching transaction. */
-        onStatusChange: function () {
-            this.onFilterInput();
-            this.onSearch();
-        },
-
         /** Fetch rows with their calculated status, then filter locally because SessionStatus is virtual in CDS. */
         _loadSessions: async function () {
             const vm = this.getView().getModel("view");
             vm.setProperty("/busy", true);
             try {
                 const sessions = await this._readAll(this.getODataModel(), "/CaseSessions",
-                    "ID,SessionNo,DateFrom,DateTo,createdAt,TotalCases,PostedCases,RemainingCases,SessionStatus");
+                    "ID,SessionNo,DateFrom,DateTo,createdAt,TotalCases,PostedCases,RemainingCases,SessionStatus,CancellableDocuments,CanCancel");
                 sessions.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
                 vm.setProperty("/Sessions", sessions);
                 this.onSearch();

@@ -89,16 +89,42 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("caseSessions");
         },
 
+        onShowCasePostingHistory: function (oEvent) {
+            const context = oEvent.getSource().getBindingContext();
+            const row = context ? context.getObject() : {};
+            const label = `Case ${row.CaseId || "—"} · Material ${row.Material || "—"}`;
+            this.openPostingHistory(oEvent, row, label);
+        },
+
         /* =========================================================
          * Filters
          * ========================================================= */
 
         _bindItems: function (filters) {
             const i = this._itemsInfo;
-            this.byId("caseTable").bindItems({
-                path: i.path, parameters: i.parameters, sorter: i.sorter,
+            const table = this.byId("caseTable");
+            const parameters = { ...(i.parameters || {}) };
+            // PostingHistory is a navigation property in the database model.
+            // The UI renders its scalar display fields, so it must never be
+            // sent as a member of the OData $select list.
+            if (typeof parameters.$select === "string") {
+                parameters.$select = parameters.$select.split(",")
+                    .map(property => property.trim())
+                    .filter(property => property && property !== "PostingHistory")
+                    .join(",");
+            }
+            table.bindItems({
+                path: i.path, parameters: parameters, sorter: i.sorter,
                 template: i.template, templateShareable: true, filters: filters
             });
+            const binding = table.getBinding("items");
+            if (binding) { binding.attachDataReceived(this._onCaseDataReceived, this); }
+        },
+
+        /** Show OData read failures instead of silently presenting the empty-state message. */
+        _onCaseDataReceived: function (oEvent) {
+            const error = oEvent.getParameter("error");
+            if (error) { this.showError(error); }
         },
 
         /** تغيير اختيار الفلاتر: يحدّث حالة زرار Clear (الفلتر نفسه بيتطبق بـ Go). */
@@ -158,8 +184,12 @@ sap.ui.define([
             const status = this.byId("fStatus").getSelectedKey();
             if (status) { filters.push(new Filter("Status", FO.EQ, status)); }
 
-            const binding = this.byId("caseTable").getBinding("items");
-            if (binding) { binding.filter(filters); } else { this._bindItems(filters); }
+            // Recreate the OData V4 binding so the active period and filters are
+            // sent together in a fresh request. This also avoids stale results
+            // after a cancellation/recalculation changed the underlying rows.
+            const table = this.byId("caseTable");
+            table.unbindItems();
+            this._bindItems(filters);
         },
 
         onRefresh: function () {
@@ -182,9 +212,13 @@ sap.ui.define([
                 const ids = contexts.map(context => context.getProperty("ID")).filter(Boolean);
                 if (ids.length) {
                     await this.callAction("calculateNuclear", { ids: ids });
-                    const tableBinding = this.byId("caseTable").getBinding("items");
-                    if (tableBinding) { tableBinding.refresh(); }
                 }
+                // Rebind after recalculation and wait for the first page so the
+                // user sees the rows immediately when opening a session.
+                this._clearSelection();
+                this._applyFilters();
+                const tableBinding = this.byId("caseTable").getBinding("items");
+                if (tableBinding) { await tableBinding.requestContexts(0, 50); }
                 if (notify) { MessageToast.show(this.getText("recalculateComplete", [ids.length])); }
             } catch (e) {
                 this.showError(e);
@@ -207,12 +241,13 @@ sap.ui.define([
          * ========================================================= */
 
         /**
-         * Only rows with status Ready can be selected.
-         * Select All: لو في صفوف متحددة قبل الضغطة = إلغاء الكل، غير كده = تحديد كل الـ Ready.
+         * Select Ready rows for posting or Posted rows for item-level cancellation.
+         * Select All continues to select only Ready cases.
          */
         onSelectionChange: function (oEvent) {
             const table = this.byId("caseTable");
             const isReady = item => item.getBindingContext().getProperty("Status") === "Ready";
+            const isSelectable = item => ["Ready", "Posted"].includes(item.getBindingContext().getProperty("Status"));
 
             if (oEvent.getParameter("selectAll")) {
                 if (this._hadSelection) {
@@ -226,11 +261,17 @@ sap.ui.define([
                     }
                 }
             } else {
-                // اختيار يدوي: ارفض أي صف مش Ready
+                // Manual selection supports Ready or Posted rows, but never a mix.
                 const rejected = oEvent.getParameter("listItems").filter(item =>
-                    item.getSelected() && !isReady(item));
-                rejected.forEach(item => item.setSelected(false));
-                if (rejected.length) { MessageToast.show(this.getText("onlyReadyRows")); }
+                    item.getSelected() && !isSelectable(item));
+                const selected = table.getSelectedItems().filter(isSelectable);
+                const selectedStatuses = new Set(selected.map(item => item.getBindingContext().getProperty("Status")));
+                if (selectedStatuses.size > 1) {
+                    rejected.push(...oEvent.getParameter("listItems").filter(item => item.getSelected()));
+                    MessageToast.show(this.getText("selectSameStatusRows"));
+                }
+                [...new Set(rejected)].forEach(item => item.setSelected(false));
+                if (rejected.length && selectedStatuses.size <= 1) { MessageToast.show(this.getText("onlyReadyOrPostedRows")); }
             }
 
             this._syncSelection();
@@ -240,11 +281,15 @@ sap.ui.define([
         /** بيحدّث عداد الصفوف المختارة والنص اللي في فوتر الكارت (وبيفعّل/يعطّل زرار Post من view>/selectedCount). */
         _syncSelection: function () {
             const table = this.byId("caseTable");
-            const n = table ? table.getSelectedContexts().length : 0;
+            const contexts = table ? table.getSelectedContexts() : [];
+            const n = contexts.length;
+            const statuses = new Set(contexts.map(context => context.getProperty("Status")));
             this._hadSelection = n > 0; // حالة التحديد قبل الضغطة الجاية على Select All
             const vm = this.getView().getModel("view");
             vm.setProperty("/selectedCount", n);
             vm.setProperty("/selectedText", n ? this.getText("selectedCount", [n]) : this.getText("selectHint"));
+            vm.setProperty("/canPostSelected", n > 0 && statuses.size === 1 && statuses.has("Ready") && !vm.getProperty("/busy"));
+            vm.setProperty("/canCancelSelected", n > 0 && statuses.size === 1 && statuses.has("Posted") && !vm.getProperty("/busy"));
         },
 
         /** checkbox الهيدر متعلّم لما كل الـ Ready متحددة، وفاضي غير كده. */
@@ -289,6 +334,43 @@ sap.ui.define([
                 emphasizedAction: MessageBox.Action.OK,
                 onClose: action => { if (action === MessageBox.Action.OK) { this._post(ctxs); } }
             });
+        },
+
+        /** Confirm before cancelling the SAP items linked to selected cases. */
+        onCancelSelectedCases: function () {
+            const contexts = this.byId("caseTable").getSelectedContexts();
+            if (!contexts.length) { return MessageToast.show(this.getText("nothingSelected")); }
+            MessageBox.confirm(this.getText("confirmCancelCases", [contexts.length]), {
+                title: this.getText("cancelSelectedCasesTitle"),
+                actions: [this.getText("confirmCancelCasesAction"), MessageBox.Action.CANCEL],
+                emphasizedAction: this.getText("confirmCancelCasesAction"),
+                onClose: action => {
+                    if (action === this.getText("confirmCancelCasesAction")) this._cancelCases(contexts);
+                }
+            });
+        },
+
+        _cancelCases: async function (contexts) {
+            const vm = this.getView().getModel("view");
+            vm.setProperty("/busy", true);
+            this._syncSelection();
+            try {
+                const response = await this.callAction("cancelCaseItems", { ids: contexts.map(context => context.getProperty("ID")) });
+                const rows = response.value || [];
+                const cancelled = rows.filter(row => row.Status === "Ready").length;
+                const failed = rows.length - cancelled;
+                const details = rows.map(row => `${row.CaseId || row.ID}: ${row.Status}${row.Message ? ` (${row.Message})` : ""}`);
+                const message = `${this.getText("cancelCasesResult", [cancelled, failed])}\n\n${details.join("\n")}`;
+                (failed ? MessageBox.warning : MessageBox.success)(message);
+                this._clearSelection();
+                const binding = this.byId("caseTable").getBinding("items");
+                if (binding) binding.refresh();
+            } catch (error) {
+                this.showError(error);
+            } finally {
+                vm.setProperty("/busy", false);
+                this._syncSelection();
+            }
         },
 
         _post: async function (ctxs) {

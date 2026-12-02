@@ -1,5 +1,90 @@
-sap.ui.define(["sap/ui/core/mvc/Controller", "sap/m/MessageBox"], function (Controller, MessageBox) {
+sap.ui.define([
+    "sap/ui/core/mvc/Controller", "sap/m/MessageBox", "sap/ui/core/Fragment", "sap/ui/model/json/JSONModel"
+], function (Controller, MessageBox, Fragment, JSONModel) {
     "use strict";
+
+    const documentReference = (document, year, items) => {
+        const reference = document ? `${document}/${year || "—"}` : "—";
+        const list = Array.isArray(items) ? items.filter(Boolean) : items ? String(items).split(",").map(value => value.trim()).filter(Boolean) : [];
+        return list.length ? `${reference} · Item${list.length === 1 ? "" : "s"} ${list.join(", ")}` : reference;
+    };
+
+    const postingDateLabel = value => value ? `Posting date: ${String(value).slice(0, 10)}` : "";
+
+    function parsePostingHistory(raw) {
+        if (Array.isArray(raw)) return raw;
+        if (typeof raw !== "string" || !raw.trim()) return [];
+        const source = raw.trim();
+        const candidates = [source];
+        const firstArray = source.indexOf("[");
+        const lastArray = source.lastIndexOf("]");
+        if (firstArray >= 0 && lastArray > firstArray) candidates.push(source.slice(firstArray, lastArray + 1));
+        for (const candidate of candidates) {
+            try {
+                const parsed = JSON.parse(candidate);
+                if (Array.isArray(parsed)) return parsed;
+            } catch (error) { /* Try the embedded array form before falling back to legacy text. */ }
+        }
+        return [];
+    }
+
+    function normalizePostingHistory(payload) {
+        const raw = payload.PostingHistoryData ?? payload.SAPDocumentHistoryData;
+        const legacyText = payload.SAPDocumentHistory || payload.PostingHistoryDisplay
+            || payload.PostingHistoryTooltip || "";
+        let entries = parsePostingHistory(raw);
+
+        if (!entries.length && (payload.SAPMaterialDocument || legacyText)) {
+            entries = [{
+                PostingVersion: payload.PostingVersion || 1,
+                Current: payload.Status === "Posted",
+                Status: payload.Status || "Posted",
+                OriginalDocument: payload.SAPMaterialDocument || "",
+                OriginalDocumentYear: payload.SAPMaterialDocumentYear || "",
+                OriginalDocumentItems: payload.SAPMaterialDocumentItem ? [payload.SAPMaterialDocumentItem] : [],
+                OriginalPostingDate: payload.PostingDate || "",
+                LegacyText: legacyText
+            }];
+        }
+
+        return entries.map(entry => {
+            const status = String(entry.Status || "Unknown");
+            const current = entry.Current === true || entry.IsCurrent === true;
+            const rawItemCancellations = entry.ItemCancellations || entry.Cancellations;
+            const itemCancellations = Array.isArray(rawItemCancellations) ? rawItemCancellations : [];
+            return {
+                Heading: `Posting cycle v${entry.PostingVersion || 1}`,
+                StatusText: current ? "Current · Posted" : status,
+                StatusState: current || status === "Posted" ? (current ? "Success" : "Information")
+                    : ["Reversed", "Cancelled"].includes(status) ? "Warning"
+                        : ["Failed", "Uncertain"].includes(status) ? "Error" : "Information",
+                OriginalReference: documentReference(entry.OriginalDocument, entry.OriginalDocumentYear,
+                    entry.OriginalDocumentItems || (entry.OriginalDocumentItem ? [entry.OriginalDocumentItem] : [])),
+                HasOriginalReference: !!entry.OriginalDocument,
+                OriginalPostingDate: postingDateLabel(entry.OriginalPostingDate),
+                HasOriginalPostingDate: !!entry.OriginalPostingDate,
+                ReversalReference: entry.ReversalDocument
+                    ? documentReference(entry.ReversalDocument, entry.ReversalDocumentYear,
+                        entry.ReversalDocumentItem ? [entry.ReversalDocumentItem] : []) : "",
+                HasReversalReference: !!entry.ReversalDocument,
+                ReversalPostingDate: postingDateLabel(entry.ReversalPostingDate),
+                HasReversalPostingDate: !!entry.ReversalPostingDate,
+                LegacyText: entry.LegacyText || "",
+                HasItemCancellations: itemCancellations.length > 0,
+                ItemCancellations: itemCancellations.map(cancellation => ({
+                    Heading: `Original item ${cancellation.OriginalDocumentItem || "—"} · ${cancellation.Status || "Unknown"}`,
+                    StatusState: cancellation.Status === "Cancelled" ? "Warning"
+                        : ["Failed", "Uncertain"].includes(cancellation.Status) ? "Error" : "Information",
+                    ReversalReference: cancellation.ReversalDocument
+                        ? documentReference(cancellation.ReversalDocument, cancellation.ReversalDocumentYear,
+                            cancellation.ReversalDocumentItem ? [cancellation.ReversalDocumentItem] : []) : "",
+                    ReversalPostingDate: postingDateLabel(cancellation.ReversalPostingDate),
+                    Message: cancellation.Message || cancellation.Reason || ""
+                }))
+            };
+        });
+    }
+
     return Controller.extend("aaml.material.controller.BaseController", {
         /** OData model. The view is not attached to the component yet inside onInit, so fall back to the owner component's model. */
         getODataModel: function () { return this.getView().getModel() || this.getOwnerComponent().getModel(); },
@@ -19,6 +104,32 @@ sap.ui.define(["sap/ui/core/mvc/Controller", "sap/m/MessageBox"], function (Cont
         },
 
         getText: function (key, args) { return this.getOwnerComponent().getModel("i18n").getResourceBundle().getText(key, args); },
+
+        openPostingHistory: async function (oEvent, payload, contextText) {
+            const cycles = normalizePostingHistory(payload || {});
+            if (!cycles.length) return;
+            if (!this._postingHistoryPopover) {
+                this._postingHistoryPopoverPromise ||= Fragment.load({
+                    id: this.getView().getId(),
+                    name: "aaml.material.view.fragments.PostingHistory",
+                    controller: this
+                }).then(popover => {
+                    this._postingHistoryPopover = popover;
+                    this.getView().addDependent(popover);
+                    return popover;
+                }).finally(() => { this._postingHistoryPopoverPromise = null; });
+            }
+            const popover = this._postingHistoryPopover || await this._postingHistoryPopoverPromise;
+            const source = oEvent.getSource();
+            if (popover.isOpen() && this._postingHistoryAnchorId === source.getId()) {
+                popover.close();
+                this._postingHistoryAnchorId = null;
+                return;
+            }
+            popover.setModel(new JSONModel({ Context: contextText || "", Cycles: cycles }), "postingHistory");
+            popover.openBy(source);
+            this._postingHistoryAnchorId = source.getId();
+        },
 
         /** Call an unbound OData V4 action; resolves to the result object. */
         callAction: async function (name, params) {

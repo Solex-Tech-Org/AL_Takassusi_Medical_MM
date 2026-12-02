@@ -33,12 +33,20 @@ extend service MaterialConsumptionService {
             SAPMaterialDocument,
             SAPMaterialDocumentYear,
             SAPMaterialDocumentItem,
-            BatchAllocations
+            PostingVersion,
+            virtual null as PostingHistoryDisplay : String(4000),
+            virtual null as PostingHistoryTooltip : String(8000),
+            virtual null as PostingHistoryData : LargeString,
+            BatchAllocations,
+            PostingHistory
         }
         where
             Status in (
-                'Received', 'Ready', 'Blocked', 'NeedsCorrection', 'Error', 'Posted'
+                'Received', 'Ready', 'Blocked', 'NeedsCorrection', 'Error', 'Posted', 'Reversed'
             );
+
+    @readonly
+    entity CasePostingHistory as projection on db.CasePostingHistory;
 
     @readonly
     @requires: 'authenticated-user'

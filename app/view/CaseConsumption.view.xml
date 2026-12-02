@@ -71,7 +71,7 @@
             <Table id="caseTable" class="aamlTable" mode="MultiSelect" fixedLayout="false" showSeparators="Inner" growing="true" growingThreshold="50" noDataText="{i18n>noDataPeriod}" selectionChange=".onSelectionChange" updateFinished=".onTableUpdated" items="{
                 path: '/CaseConsumption',
                 parameters: {
-                  $select: 'ID,CaseId,ProcedureCode,RISMaterialCode,ServiceDate,Hospital,Modality,Material,MaterialDescription,MaterialClass,SAPProductType,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,BatchExpiryDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem'
+                  $select: 'ID,CaseId,ProcedureCode,RISMaterialCode,ServiceDate,Hospital,Modality,Material,MaterialDescription,MaterialClass,SAPProductType,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,BatchExpiryDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem,PostingVersion,PostingHistoryDisplay,PostingHistoryTooltip,PostingHistoryData'
                 },
                 sorter: [
                   { path: 'ServiceDate', descending: true },
@@ -124,10 +124,10 @@
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colWaste}" />
                 </Column>
-                <Column hAlign="Center" styleClass="aamlColCenter">
-                  <Text text="SAP Document" />
+                <Column hAlign="Center" width="10rem">
+                  <Text text="SAP Document History" />
                 </Column>
-                <Column hAlign="Center" styleClass="aamlColCenter">
+                <Column hAlign="Center" styleClass="aamlColCenter" width="7.5rem">
                   <Text text="{i18n>colStatus}" />
                 </Column>
                 <Column hAlign="Center" styleClass="aamlColCenter">
@@ -152,8 +152,13 @@
                     <Text text="{BatchExpiryDetails}" wrapping="true" />
                     <Text text="{parts: ['MaterialClass', 'Batch'], formatter: '.formatter.batchRule'}" />
                     <Text text="{parts: ['MaterialClass', 'EstimatedWaste'], formatter: '.formatter.waste'}" />
-                    <ObjectIdentifier title="{SAPMaterialDocument}" text="{= ${SAPMaterialDocumentYear} ? 'Year: ' + ${SAPMaterialDocumentYear} + ' | Item: ' + ${SAPMaterialDocumentItem} : '' }" />
-                    <ObjectStatus class="aamlStatus" text="{Status}" state="{path: 'Status', formatter: '.formatter.caseStatusState'}" />
+                    <VBox class="aamlPostingHistoryCell" alignItems="Center" justifyContent="Center">
+                      <Button class="aamlPostingHistoryButton" type="Transparent" icon="sap-icon://history"
+                        text="{parts: ['PostingHistoryData', 'PostingVersion', 'Status', 'PostingHistoryDisplay', 'SAPMaterialDocument'], formatter: '.formatter.postingHistorySummary'}"
+                        tooltip="View SAP posting cycles, documents and reversals" press=".onShowCasePostingHistory"
+                        visible="{parts: ['PostingHistoryData', 'PostingHistoryDisplay', 'SAPMaterialDocument'], formatter: '.formatter.hasPostingHistory'}" />
+                    </VBox>
+                    <ObjectStatus class="aamlStatus aamlCaseRowStatus" text="{Status}" state="{path: 'Status', formatter: '.formatter.caseStatusState'}" />
                     <Text class="aamlWrap aamlMsg" text="{ErrorMessage}" />
                   </cells>
                 </ColumnListItem>

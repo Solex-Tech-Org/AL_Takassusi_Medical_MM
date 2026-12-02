@@ -5,7 +5,24 @@ sap.ui.define([], function () {
         Ready: "Success", Posted: "Information", Success: "Success", Blocked: "Error", NeedsCorrection: "Error", Error: "Error", BusinessError: "Error", TechnicalError: "Error",
         Reversed: "Warning", Pending: "Warning", Received: "Information", Open: "Warning", Completed: "Success",
         Draft: "Information", Posting: "Information", PartiallyPosted: "Warning", Simulated: "Warning",
-        Cancelled: "Error", "Partially Cancelled": "Warning"
+        Cancelled: "Error", "Partially Cancelled": "Warning",
+        "Cancellation Failed": "Error", "Cancellation Uncertain": "Error", "Cancellation Processing": "Information"
+    };
+    const postingHistoryEntries = value => {
+        if (Array.isArray(value)) return value;
+        if (typeof value !== "string" || !value.trim()) return [];
+        const source = value.trim();
+        const candidates = [source];
+        const firstArray = source.indexOf("[");
+        const lastArray = source.lastIndexOf("]");
+        if (firstArray >= 0 && lastArray > firstArray) candidates.push(source.slice(firstArray, lastArray + 1));
+        for (const candidate of candidates) {
+            try {
+                const parsed = JSON.parse(candidate);
+                if (Array.isArray(parsed)) return parsed;
+            } catch (error) { /* Ignore malformed payloads and use the legacy summary fallback. */ }
+        }
+        return [];
     };
     return {
         classText: c => CLASS[c] || c || "",
@@ -51,6 +68,18 @@ sap.ui.define([], function () {
         },
         statusState: s => STATE[s] || "None",
         caseStatusState: s => s === "Posted" ? "Information" : (STATE[s] || "None"),
+        casePostingHistoryDisplay: (history, document, year, item) => history || (document ? `Current SAP document\nOriginal: ${document}/${year || ""}${item ? ` · Item(s) ${item}` : ""}` : ""),
+        casePostingHistoryTooltip: (history, document, year, item) => history || (document ? `Current posting\nOriginal SAP document: ${document}/${year || ""}${item ? ` · Item(s) ${item}` : ""}` : ""),
+        hasPostingHistory: (historyData, historyText, document) => postingHistoryEntries(historyData).length > 0 || !!historyText || !!document,
+        postingHistorySummary: (historyData, version, status, historyText, document) => {
+            const entries = postingHistoryEntries(historyData);
+            const hasHistory = entries.length > 0 || !!historyText || !!document;
+            if (!hasHistory) return "";
+            const count = entries.length || Number(version || 1);
+            return `${count} ${count === 1 ? "cycle" : "cycles"}`;
+        },
+        casePostingHistoryState: status => status === "Reversed" ? "Warning"
+            : status === "Posted" ? "Information" : (STATE[status] || "None"),
         cancelledText: v => (v === true || v === "true" || v === "X" || v === "x" || v === 1 || v === "1") ? "Cancelled" : "Active",
         cancelledState: v => (v === true || v === "true" || v === "X" || v === "x" || v === 1 || v === "1") ? "Error" : "Success",
         sapDoc: (d, y, i) => (d ? `${d}/${y || ""}${i ? "/" + i : ""}` : "")
