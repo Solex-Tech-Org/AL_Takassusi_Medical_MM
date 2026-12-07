@@ -14,7 +14,6 @@
           <items>
             <IconTabFilter key="history" text="{i18n>tabHistory}"/>
             <IconTabFilter key="sap" text="{i18n>tabSap}"/>
-            <IconTabFilter key="sapLive" text="{i18n>tabLiveSap}"/>
             <IconTabFilter key="errors" text="{i18n>tabErrors}"/>
             <IconTabFilter key="waste" text="{i18n>tabWaste}"/>
             <IconTabFilter key="reversals" text="{i18n>tabReversals}"/>
@@ -28,7 +27,7 @@
             <ToolbarSpacer/>
             <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefresh"/>
           </Toolbar>
-          <HBox wrap="Wrap" alignItems="End" class="aamlFilterBar">
+          <HBox width="100%" wrap="Wrap" alignItems="End" class="aamlFilterBar">
             <VBox class="aamlFilterField">
               <Label text="{i18n>dateFrom}" labelFor="sapDateFrom"/>
               <DatePicker id="sapDateFrom" valueFormat="yyyy-MM-dd" displayFormat="yyyy-MM-dd" width="100%"/>
@@ -39,33 +38,29 @@
             </VBox>
             <VBox class="aamlFilterField">
               <Label text="{i18n>filterHospital}" labelFor="sapHospital"/>
-              <Select id="sapHospital" width="100%" forceSelection="false" items="{sapReport>/HospitalOptions}">
+              <Select id="sapHospital" width="100%" forceSelection="true" selectedKey="__ALL__" items="{sapReport>/HospitalOptions}">
                 <core:Item key="{sapReport>key}" text="{sapReport>text}"/>
               </Select>
             </VBox>
             <VBox class="aamlFilterField">
               <Label text="{i18n>filterModality}" labelFor="sapModality"/>
-              <Select id="sapModality" width="100%" forceSelection="false" items="{sapReport>/ModalityOptions}">
+              <Select id="sapModality" width="100%" forceSelection="true" selectedKey="__ALL__" items="{sapReport>/ModalityOptions}">
                 <core:Item key="{sapReport>key}" text="{sapReport>text}"/>
               </Select>
             </VBox>
             <VBox class="aamlFilterField">
-              <Label text="{i18n>filterCaseId}" labelFor="sapCaseId"/>
-              <Input id="sapCaseId" width="100%" submit=".onSearchSap"/>
-            </VBox>
-            <VBox class="aamlFilterField">
               <Label text="{i18n>filterMaterial}" labelFor="sapMaterial"/>
-              <Input id="sapMaterial" width="100%" submit=".onSearchSap"/>
+              <Input id="sapMaterial" width="100%" placeholder="{i18n>filterAll}" submit=".onSearchSap"/>
             </VBox>
             <VBox class="aamlFilterField">
               <Label text="{i18n>filterStatus}" labelFor="sapStatus"/>
-              <Select id="sapStatus" width="100%" forceSelection="false" items="{sapReport>/StatusOptions}">
+              <Select id="sapStatus" width="100%" forceSelection="true" selectedKey="__ALL__" items="{sapReport>/StatusOptions}">
                 <core:Item key="{sapReport>key}" text="{sapReport>text}"/>
               </Select>
             </VBox>
             <VBox class="aamlFilterField">
               <Label text="{i18n>filterSapDoc}" labelFor="sapDocument"/>
-              <Input id="sapDocument" width="100%" submit=".onSearchSap"/>
+              <Input id="sapDocument" width="100%" placeholder="{i18n>filterAll}" submit=".onSearchSap"/>
             </VBox>
             <VBox class="aamlFilterField aamlFilterActions">
               <Label text="&#160;"/>
@@ -77,25 +72,45 @@
             </VBox>
           </HBox>
         </VBox>
+        <MessageStrip text="{sapReport>/sourceWarning}" type="Warning" showIcon="true"
+                      visible="{= !!${sapReport>/sourceWarning} }" class="sapUiSmallMarginBottom"/>
         <VBox class="aamlSection" visible="{= ${sapReport>/selectedTab} === 'history' }">
           <Toolbar class="aamlTableToolbar">
-            <Title text="{sapReport>/historyTitle}" level="H3"/>
+            <Title text="{i18n>tabHistory}" level="H3"/>
             <ToolbarSpacer/>
-            <Button text="{i18n>exportExcel}" icon="sap-icon://download" type="Transparent" press=".onExport" enabled="{= !${sapReport>/busy} }"/>
+            <Button text="{i18n>exportExcel}" icon="sap-icon://download" type="Transparent" press=".onExport"
+              enabled="{= !${sapReport>/busy} &amp;&amp; !!${sapReport>/consumptionSourceTab} }" class="aamlReportExportButton"/>
             <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefresh"/>
           </Toolbar>
-          <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-            <Table class="aamlTable" fixedLayout="true" growing="true" growingThreshold="100" showSeparators="Inner"
-                   noDataText="{i18n>noData}" items="{sapReport>/AllConsumption}" busy="{sapReport>/busy}">
+          <HBox class="aamlErrorSourceSelector aamlConsumptionSourceSelector sapUiSmallMarginBottom" alignItems="Center" wrap="Wrap">
+            <Button text="{= ${i18n>navCase} + ' (' + ${sapReport>/ConsumptionCaseCount} + ')' }"
+              type="{= ${sapReport>/consumptionSourceTab} === 'case' ? 'Emphasized' : 'Default' }"
+              press=".onOpenCaseConsumptionItems"/>
+            <Button text="{= ${i18n>tabShared} + ' (' + ${sapReport>/ConsumptionSharedCount} + ')' }"
+              type="{= ${sapReport>/consumptionSourceTab} === 'shared' ? 'Emphasized' : 'Default' }"
+              press=".onOpenSharedConsumptionItems"/>
+          </HBox>
+          <Text text="{i18n>reportConsumptionChooseSource}" visible="{= !${sapReport>/consumptionSourceTab} }"
+            class="aamlErrorSourcePrompt sapUiSmallMarginBegin sapUiSmallMarginBottom"/>
+          <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll"
+            visible="{= !!${sapReport>/consumptionSourceTab} }">
+            <Table class="aamlTable" fixedLayout="true" growing="true" growingThreshold="50" showSeparators="Inner"
+                   noDataText="{i18n>reportNoData}" items="{sapReport>/ConsumptionSourceRows}" busy="{sapReport>/busy}">
               <columns>
-                <Column width="9rem">
+                <Column width="9rem" visible="{= ${sapReport>/consumptionSourceTab} !== 'shared' }">
                   <Text text="{i18n>colSource}"/>
                 </Column>
-                <Column width="7rem">
-                  <Text text="{i18n>colCase}"/>
+                <Column width="11rem">
+                  <Text text="{= ${sapReport>/consumptionSourceTab} === 'shared' ? ${i18n>colTransactionNo} : ${i18n>colCase} }"/>
                 </Column>
                 <Column width="8rem">
-                  <Text text="{i18n>colDate}"/>
+                  <Text text="{i18n>filterServiceDate}"/>
+                </Column>
+                <Column width="8rem">
+                  <Text text="{i18n>colPostingDate}"/>
+                </Column>
+                <Column width="8rem">
+                  <Text text="{i18n>colDocumentDate}"/>
                 </Column>
                 <Column width="7rem">
                   <Text text="{i18n>filterHospital}"/>
@@ -106,11 +121,29 @@
                 <Column width="8rem">
                   <Text text="{i18n>colMaterial}"/>
                 </Column>
+                <Column width="9rem">
+                  <Text text="{i18n>colSapProductType}"/>
+                </Column>
                 <Column width="15rem">
                   <Text text="{i18n>colDescription}"/>
                 </Column>
                 <Column width="9rem">
                   <Text text="{i18n>colClass}"/>
+                </Column>
+                <Column width="10rem" visible="{= ${sapReport>/consumptionSourceTab} !== 'shared' }">
+                  <Text text="{i18n>filterNuclearModel}"/>
+                </Column>
+                <Column width="8rem" hAlign="End" visible="{= ${sapReport>/consumptionSourceTab} !== 'shared' }">
+                  <Text text="{i18n>colActualMci}"/>
+                </Column>
+                <Column width="8rem" hAlign="End" visible="{= ${sapReport>/consumptionSourceTab} !== 'shared' }">
+                  <Text text="{i18n>colCapacity}"/>
+                </Column>
+                <Column width="9rem" hAlign="End" visible="{= ${sapReport>/consumptionSourceTab} !== 'shared' }">
+                  <Text text="{i18n>colCalculatedVials}"/>
+                </Column>
+                <Column width="9rem" hAlign="End" visible="{= ${sapReport>/consumptionSourceTab} !== 'shared' }">
+                  <Text text="{i18n>colEstimatedWaste}"/>
                 </Column>
                 <Column width="8rem" hAlign="End">
                   <Text text="{i18n>colQuantity}"/>
@@ -121,16 +154,43 @@
                 <Column width="11rem">
                   <Text text="{i18n>colBatch}"/>
                 </Column>
+                <Column width="13rem">
+                  <Text text="{i18n>colBatchSled}"/>
+                </Column>
+                <Column width="10rem">
+                  <Text text="{i18n>colPlantSloc}"/>
+                </Column>
+                <Column width="8rem">
+                  <Text text="{i18n>colMovementType}"/>
+                </Column>
                 <Column width="10rem">
                   <Text text="{i18n>colCostCenter}"/>
                 </Column>
-                <Column width="9rem" hAlign="Center">
-                  <Text text="{i18n>colStatus}"/>
+                <Column width="10rem">
+                  <Text text="{i18n>colProfitCenter}"/>
                 </Column>
-                <Column width="12rem">
+                <Column width="11rem" visible="{= ${sapReport>/consumptionSourceTab} !== 'shared' }">
+                  <Text text="{i18n>colDailyClose}"/>
+                </Column>
+                <Column width="10rem" visible="{= ${sapReport>/consumptionSourceTab} !== 'shared' }">
+                  <Text text="{i18n>colPostingCategory}"/>
+                </Column>
+                <Column width="10rem" hAlign="Center">
+                  <Text text="{i18n>colApplicationStatus}"/>
+                </Column>
+                <Column width="9rem" hAlign="Center">
+                  <Text text="{i18n>colSapStatus}"/>
+                </Column>
+                <Column width="14rem">
                   <Text text="{i18n>colSap}"/>
                 </Column>
-                <Column width="16rem">
+                <Column width="10rem">
+                  <Text text="{i18n>colCreatedBy}"/>
+                </Column>
+                <Column width="10rem">
+                  <Text text="{i18n>colCreatedDate}"/>
+                </Column>
+                <Column width="22rem">
                   <Text text="{i18n>colMessage}"/>
                 </Column>
               </columns>
@@ -138,19 +198,36 @@
                 <ColumnListItem>
                   <cells>
                     <Text text="{sapReport>Source}"/>
-                    <Text text="{sapReport>CaseId}"/>
+                    <Text text="{= ${sapReport>CaseId} || ${sapReport>TransactionNo} }"/>
+                    <Text text="{sapReport>ServiceDate}"/>
                     <Text text="{sapReport>PostingDate}"/>
+                    <Text text="{sapReport>DocumentDate}"/>
                     <Text text="{sapReport>Hospital}"/>
                     <Text text="{sapReport>Modality}"/>
                     <Text text="{sapReport>Material}"/>
-                    <Text class="aamlWrap" text="{sapReport>MaterialDescription}"/>
                     <Text text="{sapReport>ProductType}"/>
+                    <Text class="aamlWrap" text="{sapReport>MaterialDescription}"/>
+                    <Text text="{sapReport>MaterialClass}"/>
+                    <Text text="{sapReport>NuclearModel}"/>
+                    <Text text="{path: 'sapReport>ActualMci', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>MaximumMciPerVial', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>CalculatedVials', formatter: '.formatter.num3'}"/>
+                    <Text text="{parts: [{path: 'sapReport>MaterialClass'}, {path: 'sapReport>EstimatedWaste'}], formatter: '.formatter.waste'}"/>
                     <Text text="{path: 'sapReport>QuantityInBaseUnit', formatter: '.formatter.num3'}"/>
                     <Text text="{sapReport>EntryUnit}"/>
                     <Text text="{sapReport>Batch}"/>
+                    <Text class="aamlWrap" text="{sapReport>BatchExpiryDetails}"/>
+                    <Text text="{parts: [{path: 'sapReport>Plant'}, {path: 'sapReport>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
+                    <Text text="{sapReport>GoodsMovementType}"/>
                     <Text text="{sapReport>CostCenter}"/>
-                    <ObjectStatus class="aamlStatus" text="{sapReport>Status}" state="{path: 'sapReport>Status', formatter: '.formatter.statusState'}"/>
+                    <Text text="{sapReport>ProfitCenter}"/>
+                    <Text text="{parts: [{path: 'sapReport>DailyCloseId'}, {path: 'sapReport>DailyCloseVersion'}, {path: 'sapReport>DailyCloseStatus'}], formatter: '.formatter.dailyClose'}" tooltip="{sapReport>DailyCloseId}"/>
+                    <Text text="{sapReport>PostingCategory}"/>
+                    <ObjectStatus class="aamlStatus" text="{sapReport>ApplicationStatus}" state="{path: 'sapReport>ApplicationStatus', formatter: '.formatter.statusState'}"/>
+                    <ObjectStatus class="aamlStatus" text="{sapReport>SAPStatus}" state="{path: 'sapReport>SAPStatus', formatter: '.formatter.statusState'}"/>
                     <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
+                    <Text text="{sapReport>CreatedByUser}"/>
+                    <Text text="{sapReport>CreationDate}"/>
                     <Text class="aamlWrap" text="{sapReport>Message}"/>
                   </cells>
                 </ColumnListItem>
@@ -164,11 +241,26 @@
             <ToolbarSpacer/>
             <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefresh"/>
           </Toolbar>
+          <HBox class="aamlErrorSourceSelector aamlConsumptionSourceSelector sapUiSmallMarginBottom" alignItems="Center" wrap="Wrap">
+            <Button text="{= ${i18n>navCase} + ' (' + ${sapReport>/DocumentsCaseCount} + ')' }"
+              type="{= ${sapReport>/documentSourceTab} === 'case' ? 'Emphasized' : 'Default' }"
+              press=".onOpenCaseSapDocuments"/>
+            <Button text="{= ${i18n>tabShared} + ' (' + ${sapReport>/DocumentsSharedCount} + ')' }"
+              type="{= ${sapReport>/documentSourceTab} === 'shared' ? 'Emphasized' : 'Default' }"
+              press=".onOpenSharedSapDocuments"/>
+          </HBox>
+          <Text text="{i18n>reportDocumentsChooseSource}" visible="{= !${sapReport>/documentSourceTab} }"
+            class="aamlErrorSourcePrompt sapUiSmallMarginBegin sapUiSmallMarginBottom"/>
           <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-            <Table class="aamlTable" fixedLayout="false" growing="true" showSeparators="Inner" noDataText="{i18n>noData}" items="{sapReport>/Documents}" busy="{sapReport>/busy}">
+            <Table class="aamlTable" fixedLayout="false" growing="true" showSeparators="Inner" noDataText="{i18n>reportNoData}"
+              items="{sapReport>/DocumentsSourceRows}" busy="{sapReport>/busy}"
+              visible="{= !!${sapReport>/documentSourceTab} }">
               <columns>
                 <Column>
-                  <Text text="{i18n>colDate}"/>
+                  <Text text="{i18n>colPostingDate}"/>
+                </Column>
+                <Column>
+                  <Text text="{i18n>colDocumentDate}"/>
                 </Column>
                 <Column>
                   <Text text="{i18n>colSap}"/>
@@ -193,6 +285,7 @@
                 <ColumnListItem>
                   <cells>
                     <Text text="{sapReport>PostingDate}"/>
+                    <Text text="{sapReport>DocumentDate}"/>
                     <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}], formatter: '.formatter.sapDoc'}"/>
                     <Text class="aamlWrap" text="{sapReport>MaterialDocumentHeaderText}"/>
                     <Text text="{sapReport>CreatedByUser}"/>
@@ -205,128 +298,119 @@
             </Table>
           </ScrollContainer>
         </VBox>
-        <VBox class="aamlSection" visible="{= ${sapReport>/selectedTab} === 'sapLive' }">
-          <Toolbar class="aamlTableToolbar">
-            <Title text="{i18n>tabLiveSap}" level="H3"/>
-            <ToolbarSpacer/>
-            <Button text="{i18n>exportExcel}" icon="sap-icon://download" type="Transparent" press=".onExportSap" enabled="{= !${sapReport>/busy} }"/>
-          </Toolbar>
-          <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-            <Table class="aamlTable" fixedLayout="true" growing="true" growingThreshold="100" showSeparators="Inner" noDataText="{i18n>noData}" items="{sapReport>/Items}" busy="{sapReport>/busy}">
-              <columns>
-                <Column width="8rem">
-                  <Text text="{i18n>colDate}"/>
-                </Column>
-                <Column width="12rem">
-                  <Text text="{i18n>colSap}"/>
-                </Column>
-                <Column width="8rem">
-                  <Text text="{i18n>colMaterial}"/>
-                </Column>
-                <Column width="15rem">
-                  <Text text="{i18n>colDescription}"/>
-                </Column>
-                <Column width="10rem">
-                  <Text text="{i18n>colPlantSloc}"/>
-                </Column>
-                <Column width="8rem">
-                  <Text text="{i18n>colMovementType}"/>
-                </Column>
-                <Column width="11rem">
-                  <Text text="{i18n>colBatch}"/>
-                </Column>
-                <Column width="8rem" hAlign="End">
-                  <Text text="{i18n>colQuantity}"/>
-                </Column>
-                <Column width="5rem">
-                  <Text text="{i18n>colUnit}"/>
-                </Column>
-                <Column width="9rem">
-                  <Text text="{i18n>colCostCenter}"/>
-                </Column>
-                <Column width="9rem">
-                  <Text text="{i18n>colProfitCenter}"/>
-                </Column>
-                <Column width="8rem">
-                  <Text text="{i18n>colProductType}"/>
-                </Column>
-                <Column width="9rem">
-                  <Text text="{i18n>colCancelled}"/>
-                </Column>
-              </columns>
-              <items>
-                <ColumnListItem>
-                  <cells>
-                    <Text text="{sapReport>PostingDate}"/>
-                    <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
-                    <Text text="{sapReport>Material}"/>
-                    <Text class="aamlWrap" text="{sapReport>MaterialDescription}"/>
-                    <Text text="{parts: [{path: 'sapReport>Plant'}, {path: 'sapReport>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
-                    <Text text="{sapReport>GoodsMovementType}"/>
-                    <Text text="{sapReport>Batch}"/>
-                    <Text text="{path: 'sapReport>QuantityInBaseUnit', formatter: '.formatter.num3'}"/>
-                    <Text text="{sapReport>EntryUnit}"/>
-                    <Text text="{sapReport>CostCenter}"/>
-                    <Text text="{sapReport>ProfitCenter}"/>
-                    <Text text="{sapReport>ProductType}"/>
-                    <ObjectStatus class="aamlStatus" text="{path: 'sapReport>GoodsMovementIsCancelled', formatter: '.formatter.cancelledText'}" state="{path: 'sapReport>GoodsMovementIsCancelled', formatter: '.formatter.cancelledState'}"/>
-                  </cells>
-                </ColumnListItem>
-              </items>
-            </Table>
-          </ScrollContainer>
-        </VBox>
         <VBox class="aamlSection" visible="{= ${sapReport>/selectedTab} === 'errors' }">
           <Toolbar class="aamlTableToolbar">
             <Title text="{i18n>tabErrors}" level="H3"/>
             <ToolbarSpacer/>
             <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefresh"/>
           </Toolbar>
-          <Text text="{i18n>reportSapErrorsHint}" class="sapUiSmallMarginBegin sapUiSmallMarginTop sapUiSmallMarginBottom"/>
-          <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-            <Table class="aamlTable" fixedLayout="false" growing="true" showSeparators="Inner" noDataText="{i18n>noData}" items="{sapReport>/WaitingErrors}" busy="{sapReport>/busy}">
-              <columns>
-                <Column>
-                  <Text text="{i18n>colDate}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colSap}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colCase}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colMaterial}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colMovementType}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colQuantity}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colStatus}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colMessage}"/>
-                </Column>
-              </columns>
-              <items>
-                <ColumnListItem>
-                  <cells>
-                    <Text text="{sapReport>PostingDate}"/>
-                    <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
-                    <Text text="{sapReport>CaseId}"/>
-                    <Text text="{sapReport>Material}"/>
-                    <Text text="{sapReport>GoodsMovementType}"/>
-                    <Text text="{parts: [{path: 'sapReport>QuantityInBaseUnit'}, {path: 'sapReport>EntryUnit'}], formatter: '.formatter.qtyUnit'}"/>
-                    <ObjectStatus class="aamlStatus" text="{sapReport>Status}" state="{path: 'sapReport>Status', formatter: '.formatter.statusState'}"/>
-                    <Text class="aamlWrap" text="{sapReport>ErrorMessage}"/>
-                  </cells>
-                </ColumnListItem>
-              </items>
-            </Table>
-          </ScrollContainer>
+          <Text text="{i18n>reportErrorsHint}" class="sapUiSmallMarginBegin sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+          <HBox class="aamlErrorSourceSelector sapUiSmallMarginBottom" alignItems="Center" wrap="Wrap">
+            <Button text="{= ${i18n>tabShared} + ' (' + ${sapReport>/WaitingSharedErrorsCount} + ')' }"
+              type="{= ${sapReport>/waitingErrorTab} === 'shared' ? 'Emphasized' : 'Default' }"
+              press=".onOpenSharedWaitingErrors"/>
+            <Button text="{= ${i18n>navCase} + ' (' + ${sapReport>/WaitingCaseErrorsCount} + ')' }"
+              type="{= ${sapReport>/waitingErrorTab} === 'case' ? 'Emphasized' : 'Default' }"
+              press=".onOpenCaseWaitingErrors"/>
+          </HBox>
+          <Text text="{i18n>reportErrorsChooseSource}" visible="{= !${sapReport>/waitingErrorTab} }"
+            class="aamlErrorSourcePrompt sapUiSmallMarginBegin sapUiSmallMarginBottom"/>
+          <VBox visible="{= ${sapReport>/waitingErrorTab} === 'shared' }">
+                <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
+                  <Table class="aamlTable aamlWaitingSharedErrorsTable" fixedLayout="false" growing="true" showSeparators="Inner"
+                    noDataText="{i18n>reportErrorsNoData}" items="{sapReport>/WaitingSharedErrors}" busy="{sapReport>/busy}">
+                    <columns>
+                      <Column width="8rem"><Text text="{i18n>filterServiceDate}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colTransactionNo}"/></Column>
+                      <Column width="7rem"><Text text="{i18n>filterHospital}"/></Column>
+                      <Column width="8rem"><Text text="{i18n>filterModality}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colMaterial}"/></Column>
+                      <Column width="17rem"><Text text="{i18n>colDescription}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colCostCenter}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colProfitCenter}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colPlantSloc}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colBatch}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colMovementType}"/></Column>
+                      <Column width="8rem"><Text text="{i18n>colQuantity}"/></Column>
+                      <Column width="5rem"><Text text="{i18n>colUnit}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colApplicationStatus}"/></Column>
+                      <Column width="11rem"><Text text="{i18n>colSap}"/></Column>
+                      <Column width="18rem"><Text text="{i18n>colMessage}"/></Column>
+                    </columns>
+                    <items>
+                      <ColumnListItem>
+                        <cells>
+                          <Text text="{sapReport>ServiceDate}"/>
+                          <Text text="{sapReport>TransactionNo}"/>
+                          <Text text="{sapReport>Hospital}"/>
+                          <Text text="{sapReport>Modality}"/>
+                          <Text text="{sapReport>Material}"/>
+                          <Text class="aamlWrap" text="{sapReport>MaterialDescription}"/>
+                          <Text text="{sapReport>CostCenter}"/>
+                          <Text text="{sapReport>ProfitCenter}"/>
+                          <Text text="{parts: [{path: 'sapReport>Plant'}, {path: 'sapReport>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
+                          <Text text="{sapReport>Batch}"/>
+                          <Text text="{sapReport>GoodsMovementType}"/>
+                          <Text text="{path: 'sapReport>QuantityInBaseUnit', formatter: '.formatter.num3'}"/>
+                          <Text text="{sapReport>EntryUnit}"/>
+                          <ObjectStatus class="aamlStatus" text="{sapReport>ApplicationStatus}" state="{path: 'sapReport>ApplicationStatus', formatter: '.formatter.statusState'}"/>
+                          <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
+                          <Text class="aamlWrap" text="{sapReport>ErrorMessage}"/>
+                        </cells>
+                      </ColumnListItem>
+                    </items>
+                  </Table>
+                </ScrollContainer>
+              </VBox>
+          <VBox visible="{= ${sapReport>/waitingErrorTab} === 'case' }">
+                <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
+                  <Table class="aamlTable aamlWaitingCaseErrorsTable" fixedLayout="false" growing="true" showSeparators="Inner"
+                    noDataText="{i18n>reportErrorsNoData}" items="{sapReport>/WaitingCaseErrors}" busy="{sapReport>/busy}">
+                    <columns>
+                      <Column width="8rem"><Text text="{i18n>filterServiceDate}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colCase}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colProcedureCode}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colRisMaterial}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colRisQuantity}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colMaterial}"/></Column>
+                      <Column width="17rem"><Text text="{i18n>colDescription}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colClass}"/></Column>
+                      <Column width="8rem"><Text text="{i18n>colActualMci}"/></Column>
+                      <Column width="8rem"><Text text="{i18n>colCapacity}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colCalculatedVials}"/></Column>
+                      <Column width="8rem"><Text text="{i18n>colQuantity}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colBatch}"/></Column>
+                      <Column width="10rem"><Text text="{i18n>colPlantSloc}"/></Column>
+                      <Column width="9rem"><Text text="{i18n>colApplicationStatus}"/></Column>
+                      <Column width="11rem"><Text text="{i18n>colSap}"/></Column>
+                      <Column width="18rem"><Text text="{i18n>colMessage}"/></Column>
+                    </columns>
+                    <items>
+                      <ColumnListItem>
+                        <cells>
+                          <Text text="{sapReport>ServiceDate}"/>
+                          <Text text="{sapReport>CaseId}"/>
+                          <Text text="{sapReport>ProcedureCode}"/>
+                          <Text text="{sapReport>RISMaterialCode}"/>
+                          <Text text="{parts: [{path: 'sapReport>RISQuantity'}, {path: 'sapReport>RISEntryUnit'}], formatter: '.formatter.qtyUnit'}"/>
+                          <Text text="{sapReport>Material}"/>
+                          <Text class="aamlWrap" text="{sapReport>MaterialDescription}"/>
+                          <Text text="{sapReport>MaterialClass}"/>
+                          <Text text="{path: 'sapReport>ActualMci', formatter: '.formatter.num3'}"/>
+                          <Text text="{path: 'sapReport>MaximumMciPerVial', formatter: '.formatter.num3'}"/>
+                          <Text text="{path: 'sapReport>CalculatedVials', formatter: '.formatter.num3'}"/>
+                          <Text text="{parts: [{path: 'sapReport>QuantityInBaseUnit'}, {path: 'sapReport>EntryUnit'}], formatter: '.formatter.qtyUnit'}"/>
+                          <Text text="{sapReport>Batch}"/>
+                          <Text text="{parts: [{path: 'sapReport>Plant'}, {path: 'sapReport>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
+                          <ObjectStatus class="aamlStatus" text="{sapReport>ApplicationStatus}" state="{path: 'sapReport>ApplicationStatus', formatter: '.formatter.statusState'}"/>
+                          <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
+                          <Text class="aamlWrap" text="{sapReport>ErrorMessage}"/>
+                        </cells>
+                      </ColumnListItem>
+                    </items>
+                  </Table>
+                </ScrollContainer>
+          </VBox>
         </VBox>
         <VBox class="aamlSection" visible="{= ${sapReport>/selectedTab} === 'waste' }">
           <Toolbar class="aamlTableToolbar">
@@ -335,48 +419,50 @@
             <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefresh"/>
           </Toolbar>
           <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-            <Table class="aamlTable" fixedLayout="false" growing="true" showSeparators="Inner" noDataText="{i18n>noData}" items="{sapReport>/NMWaste}" busy="{sapReport>/busy}">
+            <Table class="aamlTable" fixedLayout="false" growing="true" showSeparators="Inner" noDataText="{i18n>reportNoData}" items="{sapReport>/NMWaste}" busy="{sapReport>/busy}">
               <columns>
-                <Column>
-                  <Text text="{i18n>colDate}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colSap}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colMaterial}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colBatch}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colQuantity}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colUnit}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colPlantSloc}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colCostCenter}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colStatus}"/>
-                </Column>
+                <Column><Text text="{i18n>filterServiceDate}"/></Column>
+                <Column><Text text="{i18n>colCase}"/></Column>
+                <Column><Text text="{i18n>colMaterial}"/></Column>
+                <Column><Text text="{i18n>colBatch}"/></Column>
+                <Column><Text text="{i18n>colBatchSled}"/></Column>
+                <Column><Text text="{i18n>filterNuclearModel}"/></Column>
+                <Column><Text text="{i18n>colActualMci}"/></Column>
+                <Column><Text text="{i18n>colCapacity}"/></Column>
+                <Column><Text text="{i18n>colCalculatedVials}"/></Column>
+                <Column><Text text="{i18n>colActualVials}"/></Column>
+                <Column><Text text="{i18n>colOpenedVials}"/></Column>
+                <Column><Text text="{i18n>colWasteVial}"/></Column>
+                <Column><Text text="{i18n>colWasteMci}"/></Column>
+                <Column><Text text="{i18n>colShare}"/></Column>
+                <Column><Text text="{i18n>colDailyClose}"/></Column>
+                <Column><Text text="{i18n>colPrimaryDoc}"/></Column>
+                <Column><Text text="{i18n>colSap}"/></Column>
+                <Column><Text text="{i18n>colStatus}"/></Column>
+                <Column><Text text="{i18n>colMessage}"/></Column>
               </columns>
               <items>
                 <ColumnListItem>
                   <cells>
-                    <Text text="{sapReport>PostingDate}"/>
-                    <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
+                    <Text text="{sapReport>ServiceDate}"/>
+                    <Text text="{sapReport>CaseId}"/>
                     <Text text="{sapReport>Material}"/>
                     <Text text="{sapReport>Batch}"/>
-                    <Text text="{path: 'sapReport>QuantityInBaseUnit', formatter: '.formatter.num3'}"/>
-                    <Text text="{sapReport>EntryUnit}"/>
-                    <Text text="{parts: [{path: 'sapReport>Plant'}, {path: 'sapReport>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
-                    <Text text="{sapReport>CostCenter}"/>
+                    <Text class="aamlWrap" text="{sapReport>BatchExpiryDetails}"/>
+                    <Text text="{sapReport>NuclearModel}"/>
+                    <Text text="{path: 'sapReport>ActualMci', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>MaximumMciPerVial', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>CalculatedVials', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>ActualVials', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>ReceivedOrOpenedVials', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>WasteVials', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>WasteMci', formatter: '.formatter.num3'}"/>
+                    <Text text="{path: 'sapReport>AllocationShare', formatter: '.formatter.sharePercent'}"/>
+                    <Text text="{parts: [{path: 'sapReport>DailyCloseId'}, {path: 'sapReport>DailyCloseVersion'}, {path: 'sapReport>DailyCloseStatus'}], formatter: '.formatter.dailyClose'}" tooltip="{sapReport>DailyCloseId}"/>
+                    <Text text="{sapReport>PrimaryDocumentReference}"/>
+                    <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
                     <ObjectStatus class="aamlStatus" text="{sapReport>Status}" state="{path: 'sapReport>Status', formatter: '.formatter.statusState'}"/>
+                    <Text class="aamlWrap" text="{sapReport>Message}"/>
                   </cells>
                 </ColumnListItem>
               </items>
@@ -389,46 +475,49 @@
             <ToolbarSpacer/>
             <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefresh"/>
           </Toolbar>
-          <Text text="{i18n>reportReversalsHint}" class="sapUiSmallMarginBegin sapUiSmallMarginTop sapUiSmallMarginBottom"/>
-          <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-            <Table class="aamlTable" fixedLayout="false" growing="true" showSeparators="Inner" noDataText="{i18n>noData}" items="{sapReport>/Reversals}" busy="{sapReport>/busy}">
+          <Text text="{i18n>reportReversalsDetailHint}" class="sapUiSmallMarginBegin sapUiSmallMarginTop sapUiSmallMarginBottom"/>
+          <HBox class="aamlErrorSourceSelector sapUiSmallMarginBottom" alignItems="Center" wrap="Wrap">
+            <Button text="{= ${i18n>tabShared} + ' (' + ${sapReport>/ReversalSharedCount} + ')' }"
+              type="{= ${sapReport>/reversalSourceTab} === 'shared' ? 'Emphasized' : 'Default' }"
+              press=".onOpenSharedReversals"/>
+            <Button text="{= ${i18n>navCase} + ' (' + ${sapReport>/ReversalCaseCount} + ')' }"
+              type="{= ${sapReport>/reversalSourceTab} === 'case' ? 'Emphasized' : 'Default' }"
+              press=".onOpenCaseReversals"/>
+          </HBox>
+          <Text text="{i18n>reportReversalsChooseSource}" visible="{= !${sapReport>/reversalSourceTab} }"
+            class="aamlErrorSourcePrompt sapUiSmallMarginBegin sapUiSmallMarginBottom"/>
+          <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll"
+            visible="{= !!${sapReport>/reversalSourceTab} }">
+            <Table class="aamlTable aamlReportReversalTable" fixedLayout="true" growing="true" showSeparators="Inner" noDataText="{i18n>reportNoData}" items="{sapReport>/Reversals}" busy="{sapReport>/busy}">
               <columns>
-                <Column>
-                  <Text text="{i18n>colDate}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colSap}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colMaterial}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colMovementType}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colBatch}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colQuantity}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colUnit}"/>
-                </Column>
-                <Column>
-                  <Text text="{i18n>colStatus}"/>
-                </Column>
+                <Column width="8.5rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colSource}"/></Column>
+                <Column width="8rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colCaseTransaction}"/></Column>
+                <Column width="9rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colMaterial}"/></Column>
+                <Column width="10rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colOriginal}"/></Column>
+                <Column width="7.5rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colDate}"/></Column>
+                <Column width="10rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colReversal}"/></Column>
+                <Column width="8rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colReversalDate}"/></Column>
+                <Column width="8.5rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colReason}"/></Column>
+                <Column width="9rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colUser}"/></Column>
+                <Column width="11rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colReplacementPosting}"/></Column>
+                <Column width="10rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colStatus}"/></Column>
+                <Column width="20rem" hAlign="Center"><Text width="100%" textAlign="Center" text="{i18n>colMessage}"/></Column>
               </columns>
               <items>
                 <ColumnListItem>
                   <cells>
-                    <Text text="{sapReport>PostingDate}"/>
-                    <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
-                    <Text text="{sapReport>Material}"/>
-                    <Text text="{sapReport>GoodsMovementType}"/>
-                    <Text text="{sapReport>Batch}"/>
-                    <Text text="{path: 'sapReport>QuantityInBaseUnit', formatter: '.formatter.num3'}"/>
-                    <Text text="{sapReport>EntryUnit}"/>
-                    <ObjectStatus class="aamlStatus" text="{path: 'sapReport>GoodsMovementIsCancelled', formatter: '.formatter.cancelledText'}" state="{path: 'sapReport>GoodsMovementIsCancelled', formatter: '.formatter.cancelledState'}"/>
+                    <Text width="100%" textAlign="Center" text="{sapReport>Source}"/>
+                    <Text width="100%" textAlign="Center" text="{= ${sapReport>CaseId} || ${sapReport>TransactionNo} }"/>
+                    <Text width="100%" textAlign="Center" text="{sapReport>Material}"/>
+                    <Text width="100%" textAlign="Center" text="{parts: [{path: 'sapReport>OriginalDocument'}, {path: 'sapReport>OriginalDocumentYear'}, {path: 'sapReport>OriginalDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
+                    <Text width="100%" textAlign="Center" text="{sapReport>OriginalPostingDate}"/>
+                    <Text width="100%" textAlign="Center" text="{parts: [{path: 'sapReport>ReversalDocument'}, {path: 'sapReport>ReversalDocumentYear'}, {path: 'sapReport>ReversalDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
+                    <Text width="100%" textAlign="Center" text="{sapReport>ReversalDate}"/>
+                    <Button class="aamlReasonDetailsButton" width="7.5rem" text="{i18n>viewDetails}" type="Transparent" icon="sap-icon://document-text" tooltip="{i18n>viewReasonTooltip}" press=".onShowReversalReason"/>
+                    <Text width="100%" textAlign="Center" text="{sapReport>User}"/>
+                    <Text width="100%" textAlign="Center" text="{sapReport>ReplacementPosting}"/>
+                    <ObjectStatus class="aamlStatus" text="{sapReport>Status}" state="{path: 'sapReport>Status', formatter: '.formatter.statusState'}"/>
+                    <Text class="aamlWrap" width="100%" textAlign="Center" text="{sapReport>Message}"/>
                   </cells>
                 </ColumnListItem>
               </items>
@@ -442,10 +531,13 @@
             <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefresh"/>
           </Toolbar>
           <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
-            <Table class="aamlTable" fixedLayout="false" growing="true" showSeparators="Inner" noDataText="{i18n>noData}" items="{sapReport>/SharedNursing}" busy="{sapReport>/busy}">
+            <Table class="aamlTable aamlReportSharedTable" fixedLayout="false" growing="true" showSeparators="Inner" noDataText="{i18n>reportNoData}" items="{sapReport>/SharedNursing}" busy="{sapReport>/busy}">
               <columns>
                 <Column>
                   <Text text="{i18n>colDate}"/>
+                </Column>
+                <Column>
+                  <Text text="{i18n>colTransactionNo}"/>
                 </Column>
                 <Column>
                   <Text text="{i18n>filterHospital}"/>
@@ -466,6 +558,15 @@
                   <Text text="{i18n>colProfitCenter}"/>
                 </Column>
                 <Column>
+                  <Text text="{i18n>colPlantSloc}"/>
+                </Column>
+                <Column>
+                  <Text text="{i18n>colBatch}"/>
+                </Column>
+                <Column>
+                  <Text text="{i18n>colMovementType}"/>
+                </Column>
+                <Column>
                   <Text text="{i18n>colQuantity}"/>
                 </Column>
                 <Column>
@@ -474,6 +575,9 @@
                 <Column>
                   <Text text="{i18n>colStatus}"/>
                 </Column>
+                <Column width="22rem">
+                  <Text text="{i18n>colMessage}"/>
+                </Column>
                 <Column>
                   <Text text="{i18n>colSap}"/>
                 </Column>
@@ -481,16 +585,21 @@
               <items>
                 <ColumnListItem>
                   <cells>
-                    <Text text="{sapReport>PostingDate}"/>
+                    <Text text="{sapReport>ServiceDate}"/>
+                    <Text text="{= ${sapReport>TransactionNo} || '—' }"/>
                     <Text text="{sapReport>Hospital}"/>
                     <Text text="{sapReport>Modality}"/>
                     <Text text="{sapReport>Material}"/>
                     <Text class="aamlWrap" text="{sapReport>MaterialDescription}"/>
                     <Text text="{sapReport>CostCenter}"/>
                     <Text text="{sapReport>ProfitCenter}"/>
+                    <Text text="{parts: [{path: 'sapReport>Plant'}, {path: 'sapReport>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
+                    <Text text="{sapReport>Batch}"/>
+                    <Text text="{sapReport>GoodsMovementType}"/>
                     <Text text="{path: 'sapReport>QuantityInBaseUnit', formatter: '.formatter.num3'}"/>
                     <Text text="{sapReport>EntryUnit}"/>
                     <ObjectStatus class="aamlStatus" text="{sapReport>Status}" state="{path: 'sapReport>Status', formatter: '.formatter.statusState'}"/>
+                    <Text class="aamlWrap" text="{sapReport>Message}" tooltip="{sapReport>Message}"/>
                     <Text text="{parts: [{path: 'sapReport>MaterialDocument'}, {path: 'sapReport>MaterialDocumentYear'}, {path: 'sapReport>MaterialDocumentItem'}], formatter: '.formatter.sapDoc'}"/>
                   </cells>
                 </ColumnListItem>

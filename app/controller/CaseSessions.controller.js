@@ -1,7 +1,8 @@
 sap.ui.define([
     "aaml/material/controller/BaseController", "aaml/material/model/formatter", "aaml/material/model/models",
-    "sap/m/MessageBox", "sap/m/MessageToast"
-], function (BaseController, formatter, models, MessageBox, MessageToast) {
+    "sap/m/MessageBox", "sap/m/MessageToast", "sap/m/Dialog", "sap/m/TextArea", "sap/m/Label",
+    "sap/m/Text", "sap/m/Button"
+], function (BaseController, formatter, models, MessageBox, MessageToast, Dialog, TextArea, Label, Text, Button) {
     "use strict";
 
     const isAllStatus = value => !String(value || "").trim() || String(value).trim().toUpperCase() === "ALL";
@@ -385,25 +386,48 @@ sap.ui.define([
             const session = oEvent.getSource().getBindingContext("view").getObject();
             if (!session.CanCancel || this._cancellingSessionId) { return; }
             const action = this.getText("cancelSessionAction");
-            MessageBox.warning(this.getText("confirmCancelSession", [
-                session.SessionNo, session.CancellableDocuments || 0
-            ]), {
+            const textOrFallback = (key, fallback, args) => {
+                const value = this.getText(key, args);
+                return value === key ? fallback : value;
+            };
+            const reasonInput = new TextArea({ rows: 3, growing: true, maxLength: 255, width: "100%",
+                placeholder: textOrFallback("cancelReasonPlaceholder", "Reason (optional)") });
+            const confirmButton = new Button({ text: action, type: "Emphasized",
+                press: () => {
+                    const reason = reasonInput.getValue().trim();
+                    dialog.close();
+                    this._cancelSession(session, reason);
+                } });
+            const dialog = new Dialog({
                 title: this.getText("cancelSessionTitle"),
-                styleClass: "aamlCancelConfirm",
-                actions: [action, MessageBox.Action.CANCEL],
-                emphasizedAction: action,
-                onClose: selected => {
-                    if (selected === action) { this._cancelSession(session); }
-                }
+                type: "Message",
+                content: [
+                    new Text({ text: this.getText("confirmCancelSession", [
+                        session.SessionNo, session.CancellableDocuments || 0
+                    ]) }),
+                    new Label({ text: textOrFallback("cancelReasonPrompt",
+                        "Cancellation reason (optional). If entered, it will be saved in the Reversals report."), labelFor: reasonInput }),
+                    reasonInput
+                ],
+                beginButton: confirmButton,
+                endButton: new Button({ text: this.getText("cancel"), press: () => dialog.close() }),
+                afterClose: () => dialog.destroy()
             });
+            dialog.addStyleClass("aamlCancelConfirm");
+            dialog.open();
         },
 
-        _cancelSession: async function (session) {
+        _cancelSession: async function (session, reason) {
             if (this._cancellingSessionId) { return; }
             this._cancellingSessionId = session.ID;
             this.getView().getModel("view").setProperty("/busy", true);
+            const reportRefreshDetails = {
+                sessionIds: [session.ID],
+                serviceRanges: [{ fromDate: session.DateFrom, toDate: session.DateTo }]
+            };
             try {
-                const result = await this.callAction("cancelSession", { ID: session.ID });
+                const result = await this.callAction("cancelSession", { ID: session.ID, reason });
+                this.notifyMaterialReportChanged("case", reportRefreshDetails);
                 await this._loadSessions();
                 if (result.Status === "Cancelled") {
                     const refreshed = (this.getView().getModel("view").getProperty("/Sessions") || [])
@@ -425,6 +449,7 @@ sap.ui.define([
                     });
                 }
             } catch (e) {
+                this.notifyMaterialReportChanged("case", reportRefreshDetails);
                 this.showError(e);
             } finally {
                 this._cancellingSessionId = null;

@@ -312,7 +312,7 @@ function cancellationItemMatches(original, reversal) {
 
 /** Persist original-to-reversal item links for a successful header cancellation. */
 async function recordHeaderCaseItemCancellations(doc, originalItems, reversalItems, originalPostingDate,
-  reversalDocument, reversalYear, reversalPostingDate) {
+  reversalDocument, reversalYear, reversalPostingDate, reason = null) {
   if (doc.scope !== 'Primary') return;
   const { ConsumptionRequests, BatchAllocations, CaseItemCancellations } = E();
   const requestIds = [...doc.requestIds];
@@ -364,6 +364,7 @@ async function recordHeaderCaseItemCancellations(doc, originalItems, reversalIte
       OriginalPostingDate: originalPostingDate, ReversalDocument: String(reversalDocument),
       ReversalDocumentYear: String(reversalYear), ReversalDocumentItem: reversalItem,
       ReversalPostingDate: reversalPostingDate, Status: 'Cancelled',
+      Reason: reason ? String(reason).trim().slice(0, 255) : null,
       Message: 'Cancelled with the SAP material-document header operation.'
     });
   }
@@ -385,6 +386,7 @@ async function recordHeaderCaseItemCancellations(doc, originalItems, reversalIte
 async function cancelSessionInternal(req) {
   const reject = (status, message) => req.reject(status, message);
   const ID = String(req.data.ID || '').trim();
+  const reason = String(req.data.reason || req.data.Reason || '').trim().slice(0, 255);
   if (!ID) return reject(400, 'Transaction ID is required.');
   const { ConsumptionSessions, DocumentCancellations } = E();
   const session = await SELECT.one.from(ConsumptionSessions).where({ ID });
@@ -433,6 +435,7 @@ async function cancelSessionInternal(req) {
       OriginalPostingDate: postingDate || null,
       Status: 'Processing',
       AttemptCount: Number(record?.AttemptCount || 0) + 1,
+      Reason: reason || null,
       Message: null
     };
     const cancellationId = await upsertDocumentCancellation(record, base);
@@ -481,12 +484,12 @@ async function cancelSessionInternal(req) {
             continue;
           }
           await recordHeaderCaseItemCancellations(doc, items, reversalItems, postingDate,
-            record.ReversalDocument, record.ReversalDocumentYear, reversalPostingDate);
+            record.ReversalDocument, record.ReversalDocumentYear, reversalPostingDate, reason);
         }
         const message = 'SAP shows every item in this material document as cancelled; no duplicate cancellation was sent.';
         const values = {
           OriginalPostingDate: postingDate, ReversalPostingDate: reversalPostingDate,
-          Status: 'Cancelled', Message: message
+          Status: 'Cancelled', Reason: reason || null, Message: message
         };
         await UPDATE(DocumentCancellations, cancellationId).with(values);
         recordsByKey.set(doc.key, { ...record, ...values });
@@ -509,7 +512,7 @@ async function cancelSessionInternal(req) {
         // A previous CancelItem can leave a shared SAP header partially active.
         // Finish only the still-active case items; never send the header Cancel
         // import when SAP reports a mixed document.
-        const caseResults = await require('./case-consumption').cancelCaseItems([...doc.requestIds]);
+        const caseResults = await require('./case-consumption').cancelCaseItems([...doc.requestIds], { reason });
         const refreshedItems = await s4.findDocumentItems(doc.document, doc.year, doc.scenario, true);
         if (refreshedItems.length && refreshedItems.every(item => isCancelledSapItem(item.GoodsMovementIsCancelled))) {
           const itemReversals = await SELECT.from(E().CaseItemCancellations).where({
@@ -527,6 +530,7 @@ async function cancelSessionInternal(req) {
           const values = {
             OriginalPostingDate: postingDate,
             Status: 'Cancelled',
+            Reason: reason || null,
             ReversalDocument: firstReversal?.ReversalDocument || null,
             ReversalDocumentYear: firstReversal?.ReversalDocumentYear || null,
             ReversalPostingDate: firstReversal?.ReversalPostingDate || null,
@@ -603,10 +607,11 @@ async function cancelSessionInternal(req) {
         throw Object.assign(new Error(`Reversal PostingDate could not be read for SAP document ${reversalDocument}/${reversalYear}.`), { cancellationUncertain: true });
       }
       await recordHeaderCaseItemCancellations(doc, originalActiveItems, reversalItems, postingDate,
-        reversalDocument, reversalYear, reversalPostingDate);
+        reversalDocument, reversalYear, reversalPostingDate, reason);
       const values = {
         OriginalPostingDate: postingDate,
         Status: 'Cancelled',
+        Reason: reason || null,
         ReversalDocument: reversalDocument,
         ReversalDocumentYear: reversalYear,
         ReversalPostingDate: reversalPostingDate,

@@ -165,10 +165,13 @@
               </items>
             </Table>
           </ScrollContainer>
-          <!-- Footer: selection count + Post button -->
+          <!-- Footer: selection count + status-specific actions -->
           <HBox justifyContent="SpaceBetween" alignItems="Center" class="aamlCardFooter aamlCardFooterSplit aamlFilterActions">
             <Text text="{view>/selectedText}" class="aamlSelCount" />
-            <Button text="{= ${view>/selectedCount} > 0 ? ${i18n>postSelected} + ' (' + ${view>/selectedCount} + ')' : ${i18n>postSelected} }" icon="sap-icon://accept" type="Accept" enabled="{= ${view>/selectedCount} > 0 }" press=".onPost" class="aamlBtn aamlBtnPost aamlBtnWide" />
+            <HBox class="aamlFilterButtons">
+              <Button text="{= ${view>/selectedCount} > 0 ? ${i18n>cancelSelectedCases} + ' (' + ${view>/selectedCount} + ')' : ${i18n>cancelSelectedCases} }" icon="sap-icon://undo" type="Reject" enabled="{view>/canCancelSelected}" press=".onCancelSelectedCases" class="aamlBtn aamlBtnWide" />
+              <Button text="{= ${view>/selectedCount} > 0 ? ${i18n>postSelected} + ' (' + ${view>/selectedCount} + ')' : ${i18n>postSelected} }" icon="sap-icon://accept" type="Accept" enabled="{view>/canPostSelected}" press=".onPost" class="aamlBtn aamlBtnPost aamlBtnWide" />
+            </HBox>
           </HBox>
         </VBox>
       </VBox>

@@ -115,6 +115,11 @@
           "pattern": "shared/transaction/{id}",
           "name": "sharedTransaction",
           "target": "sharedNursingDetail"
+        },
+        {
+          "pattern": "report",
+          "name": "materialReport",
+          "target": "materialReport"
         }
       ],
       "targets": {

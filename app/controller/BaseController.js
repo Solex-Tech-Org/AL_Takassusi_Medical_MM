@@ -103,6 +103,14 @@ sap.ui.define([
             routeNames.forEach(n => router.getRoute(n).attachPatternMatched(() => this.refreshLists()));
         },
 
+        /** Notify the report that a persisted consumption change is available. */
+        notifyMaterialReportChanged: function (source, details) {
+            this.getOwnerComponent().getEventBus().publish("materialConsumption", "changed", {
+                source: source === "case" || source === "shared" ? source : "all",
+                details: details || null
+            });
+        },
+
         getText: function (key, args) { return this.getOwnerComponent().getModel("i18n").getResourceBundle().getText(key, args); },
 
         openPostingHistory: async function (oEvent, payload, contextText) {
@@ -136,7 +144,8 @@ sap.ui.define([
             const op = this.getODataModel().bindContext(`/${name}(...)`);
             Object.entries(params).forEach(([k, v]) => op.setParameter(k, v));
             await op.execute();
-            return op.getBoundContext().getObject();
+            const resultContext = op.getBoundContext();
+            return resultContext ? await resultContext.requestObject() : undefined;
         },
 
         /** Call an unbound OData V4 function using a deferred operation binding. */

@@ -4,12 +4,36 @@ sap.ui.define([
     "aaml/material/model/formatter",
     "sap/ui/core/Fragment",
     "sap/m/MessageBox",
-    "sap/m/MessageToast"
-], function (BaseController, models, formatter, Fragment, MessageBox, MessageToast) {
+    "sap/m/MessageToast",
+    "sap/m/Dialog",
+    "sap/m/Text",
+    "sap/m/Label",
+    "sap/m/TextArea",
+    "sap/m/Button"
+], function (BaseController, models, formatter, Fragment, MessageBox, MessageToast, Dialog, Text, Label, TextArea, Button) {
     "use strict";
 
     const SNAPSHOT_UNAVAILABLE = "—";
-    const rowsFrom = result => Array.isArray(result) ? result : (result && (result.value || result.Items)) || [];
+    const rowsFrom = result => {
+        let value = result;
+        for (let depth = 0; depth < 5; depth += 1) {
+            if (Array.isArray(value)) return value;
+            if (!value || typeof value !== "object") return [];
+            if (Array.isArray(value.value)) return value.value;
+            if (Array.isArray(value.Items)) return value.Items;
+            if (Array.isArray(value.results)) return value.results;
+            if (value.d && Array.isArray(value.d.results)) return value.d.results;
+            if (value.value && typeof value.value === "object") { value = value.value; continue; }
+            if (value.d && typeof value.d === "object") { value = value.d; continue; }
+            if (value.result && typeof value.result === "object") { value = value.result; continue; }
+            // Some OData clients unwrap a collection with a single row into that row.
+            if ("ID" in value && "CancellationSucceeded" in value) return [value];
+            return [];
+        }
+        return [];
+    };
+    const isCancellationSuccess = value => value === true || value === 1
+        || String(value).toLowerCase() === "true" || String(value) === "1";
     const isLockedStatus = status => ["Posted", "Posting", "Blocked"].includes(String(status || ""));
     const isAllStatus = value => !String(value || "").trim() || String(value).trim().toUpperCase() === "ALL";
 
@@ -23,6 +47,7 @@ sap.ui.define([
             if (!vm.getProperty("/StatusFilter")) vm.setProperty("/StatusFilter", "ALL");
             this.getView().setModel(vm, "view");
             this._assignmentRequest = 0;
+            this._hadSharedSelection = false;
             const router = component.getRouter();
             this._isDetailView = !this.byId("sharedTransactionsTable");
             if (this._isDetailView) {
@@ -58,15 +83,18 @@ sap.ui.define([
             vm.setProperty("/mode", "Detail");
             vm.setProperty("/busy", true);
             vm.setProperty("/ErrorMessage", "");
+            let detailLoaded = false;
             try {
                 const detail = await this.callFunction("readSharedTransaction", { ID: id });
                 this._setDetail(detail);
+                detailLoaded = true;
                 await this._refreshAvailable();
             } catch (error) {
                 vm.setProperty("/ErrorMessage", error.message || String(error));
                 this.showError(error);
             } finally {
                 vm.setProperty("/busy", false);
+                if (detailLoaded) this._syncSelection();
             }
         },
 
@@ -90,13 +118,7 @@ sap.ui.define([
             if (vm.getProperty("/mode") !== "Detail") vm.setProperty("/mode", "Overview");
             vm.setProperty("/busy", true);
             try {
-                const transactions = this._rows(await this.callFunction("listSharedTransactions", {})).map(row => ({
-                    ...row,
-                    SAPDocumentList: String(row.SAPDocuments || "")
-                        .split(/\s*,\s*/)
-                        .filter(Boolean)
-                        .map(Document => ({ Document }))
-                }));
+                const transactions = this._rows(await this.callFunction("listSharedTransactions", {}));
                 vm.setProperty("/Transactions", transactions);
                 this._applyTransactionFilters();
             } catch (error) {
@@ -219,6 +241,7 @@ sap.ui.define([
             this._deletingTransactionId = row.ID;
             try {
                 const result = await this.callAction("deleteSharedTransaction", { ID: row.ID });
+                this.notifyMaterialReportChanged("shared", { transactionNos: [row.TransactionNo] });
                 MessageToast.show(this.getText("sharedDeleteSuccess", [result.TransactionNo || row.TransactionNo]));
                 await this._loadTransactions();
             } catch (error) {
@@ -254,6 +277,8 @@ sap.ui.define([
                 SAPMaterialDocument: item.SAPMaterialDocument || "",
                 SAPMaterialDocumentYear: item.SAPMaterialDocumentYear || "",
                 SAPMaterialDocumentItem: item.SAPMaterialDocumentItem || "",
+                PostingVersion: Number(item.PostingVersion || 1),
+                PostingHistoryData: item.PostingHistoryData || "",
                 BatchDetails: item.BatchDetails || "",
                 QtyState: "None", QtyStateText: ""
             }));
@@ -281,8 +306,19 @@ sap.ui.define([
             vm.setProperty("/MaterialDialogMessage", "");
             vm.setProperty("/MaterialDialogMessageType", "Information");
             vm.setProperty("/ErrorMessage", detail.Message || "");
+            const table = this.byId("sharedItemsTable");
+            if (table) table.removeSelections(true);
+            this._syncSelection();
             const search = this.byId("matSearch");
             if (search) search.setValue("");
+        },
+
+        onShowSharedPostingHistory: function (oEvent) {
+            const context = oEvent.getSource().getBindingContext("view");
+            const row = context ? context.getObject() : {};
+            const transactionNo = row.TransactionNo || this._vm().getProperty("/TransactionNo") || "—";
+            const label = `Shared Nursing ${transactionNo} · Material ${row.Material || "—"}`;
+            this.openPostingHistory(oEvent, row, label);
         },
 
         _setHospitalModalities: function (hospital) {
@@ -528,9 +564,65 @@ sap.ui.define([
         },
 
         onSelectionChange: function (event) {
-            const selected = event.getSource().getSelectedContexts().map(context => context.getObject())
-                .filter(item => item && item.ID && !isLockedStatus(item.StatusCode)).map(item => item.ID);
-            this._vm().setProperty("/SelectedItemIDs", [...new Set(selected)]);
+            const table = event.getSource();
+            const isPostable = item => item && item.ID && !["Posted", "Posting", "Blocked"].includes(item.StatusCode);
+            const isSelectable = item => item && item.ID && (item.StatusCode === "Posted" || isPostable(item));
+            if (event.getParameter("selectAll")) {
+                if (this._hadSharedSelection) table.removeSelections(true);
+                else table.getItems().forEach(row => {
+                    const item = row.getBindingContext("view")?.getObject();
+                    row.setSelected(Boolean(isPostable(item)));
+                });
+            } else {
+                const changedRows = event.getParameter("listItems") || [];
+                const invalid = changedRows.filter(row => row.getSelected()
+                    && !isSelectable(row.getBindingContext("view")?.getObject()));
+                invalid.forEach(row => row.setSelected(false));
+                if (invalid.length) MessageToast.show(this.getText("onlyReadyRows"));
+
+                const selectedRows = table.getSelectedItems().filter(row => isSelectable(row.getBindingContext("view")?.getObject()));
+                const selectedKinds = new Set(selectedRows.map(row => row.getBindingContext("view").getProperty("StatusCode") === "Posted" ? "Posted" : "Postable"));
+                if (selectedKinds.size > 1) {
+                    changedRows.filter(row => row.getSelected()).forEach(row => row.setSelected(false));
+                    MessageToast.show(this.getText("selectSameStatusRows"));
+                }
+            }
+            this._syncSelection();
+            setTimeout(() => this._syncHeaderCheckbox(), 0);
+        },
+
+        _syncSelection: function () {
+            const table = this.byId("sharedItemsTable");
+            const contexts = table ? table.getSelectedContexts() : [];
+            const selected = contexts.map(context => context.getObject()).filter(item => item && item.ID);
+            const statuses = new Set(selected.map(item => item.StatusCode === "Posted" ? "Posted" : "Postable"));
+            const vm = this._vm();
+            const count = selected.length;
+            this._hadSharedSelection = count > 0;
+            vm.setProperty("/SelectedItemIDs", [...new Set(selected.map(item => item.ID))]);
+            vm.setProperty("/selectedCount", count);
+            vm.setProperty("/selectedText", count ? this.getText("selectedCount", [count]) : this.getText("sharedSelectHint"));
+            vm.setProperty("/canPostSelected", count > 0 && statuses.size === 1 && statuses.has("Postable")
+                && !vm.getProperty("/TransactionLocked") && !vm.getProperty("/busy"));
+            vm.setProperty("/canCancelSelected", count > 0 && statuses.size === 1 && statuses.has("Posted")
+                && !vm.getProperty("/busy"));
+        },
+
+        _syncHeaderCheckbox: function () {
+            const table = this.byId("sharedItemsTable");
+            if (!table) return;
+            const postableRows = table.getItems().filter(row => {
+                const item = row.getBindingContext("view")?.getObject();
+                return item && item.ID && !["Posted", "Posting", "Blocked"].includes(item.StatusCode);
+            });
+            const allPostableSelected = postableRows.length > 0 && postableRows.every(row => row.getSelected());
+            const checkbox = table._getSelectAllCheckbox && table._getSelectAllCheckbox();
+            if (checkbox) {
+                checkbox.setSelected(allPostableSelected);
+                return;
+            }
+            const domCheckbox = table.$().find("thead .sapMCb");
+            if (domCheckbox.length && domCheckbox.control(0)) domCheckbox.control(0).setSelected(allPostableSelected);
         },
 
         _savePayload: function () {
@@ -576,6 +668,11 @@ sap.ui.define([
             vm.setProperty("/busy", true);
             try {
                 const detail = await this._persistDetail();
+                this.notifyMaterialReportChanged("shared", {
+                    recordIds: (detail.Items || []).map(item => item.ID),
+                    transactionNos: [detail.TransactionNo],
+                    refreshSap: false
+                });
                 MessageToast.show(this.getText("sharedTransactionSaved", [detail.TransactionNo]));
                 this.getOwnerComponent().getRouter().navTo("sharedNursing");
             } catch (error) { this.showError(error); }
@@ -622,6 +719,215 @@ sap.ui.define([
 
         onRefreshStock: function () { this._refreshAvailable(); },
 
+        onCancelSelectedItems: function () {
+            if (this._cancelDialogOpen || this._cancellingSharedItems) return;
+            const contexts = this.byId("sharedItemsTable").getSelectedContexts()
+                .filter(context => context.getProperty("StatusCode") === "Posted");
+            if (!contexts.length) return MessageToast.show(this.getText("nothingSelectedForCancel"));
+            if (contexts.some(context => !context.getProperty("ID"))) {
+                return MessageBox.error(this.getText("sharedCancelMissingIds"));
+            }
+            this._cancelDialogOpen = true;
+            const reasonInput = new TextArea({ rows: 3, growing: true, maxLength: 255, width: "100%",
+                placeholder: this.getText("cancelReasonPlaceholder") });
+            const confirmButton = new Button({ text: this.getText("cancelSharedItemsAction"), type: "Emphasized",
+                press: () => {
+                    if (this._cancellingSharedItems) return;
+                    confirmButton.setEnabled(false);
+                    const reason = reasonInput.getValue().trim();
+                    dialog.close();
+                    this._cancelSharedItems(contexts, reason);
+                } });
+            const dialog = new Dialog({
+                title: this.getText("cancelSharedItemsTitle"),
+                type: "Message",
+                content: [
+                    new Text({ text: this.getText("confirmCancelSharedItems", [contexts.length]) }),
+                    new Label({ text: this.getText("cancelReasonPrompt"), labelFor: reasonInput }),
+                    reasonInput
+                ],
+                beginButton: confirmButton,
+                endButton: new Button({ text: this.getText("cancel"), press: () => dialog.close() }),
+                afterClose: () => {
+                    this._cancelDialogOpen = false;
+                    dialog.destroy();
+                }
+            });
+            dialog.addStyleClass("aamlCancelConfirm");
+            dialog.open();
+        },
+
+        onCancelTransactionRow: function (event) {
+            const row = event.getSource().getBindingContext("view")?.getObject();
+            if (!row?.ID || !row.CanCancel || this._cancelDialogOpen || this._cancellingSharedTransaction) return;
+            this._openCancelTransactionDialog(row);
+        },
+
+        _openCancelTransactionDialog: function (transaction) {
+            if (this._cancelDialogOpen || this._cancellingSharedTransaction) return;
+            this._cancelDialogOpen = true;
+            const reasonInput = new TextArea({ rows: 3, growing: true, maxLength: 255, width: "100%",
+                placeholder: this.getText("cancelReasonPlaceholder") });
+            const cancellableDocuments = Number(transaction.CancellableDocuments || 0);
+            const confirmButton = new Button({ text: this.getText("cancelSharedItemsAction"), type: "Emphasized",
+                press: () => {
+                    if (this._cancellingSharedTransaction) return;
+                    confirmButton.setEnabled(false);
+                    const reason = reasonInput.getValue().trim();
+                    dialog.close();
+                    this._cancelSharedTransaction(reason, transaction);
+                } });
+            const dialog = new Dialog({
+                title: this.getText("cancelSharedTransactionTitle"),
+                type: "Message",
+                content: [
+                    new Text({ text: this.getText("confirmCancelSharedTransaction", [transaction.TransactionNo || "", cancellableDocuments]) }),
+                    new Label({ text: this.getText("cancelReasonPrompt"), labelFor: reasonInput }),
+                    reasonInput
+                ],
+                beginButton: confirmButton,
+                endButton: new Button({ text: this.getText("cancel"), press: () => dialog.close() }),
+                afterClose: () => {
+                    this._cancelDialogOpen = false;
+                    dialog.destroy();
+                }
+            });
+            dialog.addStyleClass("aamlCancelConfirm");
+            dialog.open();
+        },
+
+        _cancelSharedTransaction: async function (reason, transaction) {
+            if (this._cancellingSharedTransaction) return;
+            const vm = this._vm();
+            const ID = String(transaction?.ID || vm.getProperty("/ID") || "");
+            if (!ID) return;
+            const detailMode = this._isDetailView;
+            this._cancellingSharedTransaction = true;
+            vm.setProperty("/busy", true);
+            if (detailMode) this._syncSelection();
+            try {
+                const result = await this.callAction("cancelSharedTransaction", { ID, reason });
+                const transactionNo = transaction?.TransactionNo || vm.getProperty("/TransactionNo");
+                this.notifyMaterialReportChanged("shared", {
+                    transactionNos: transactionNo ? [transactionNo] : []
+                });
+                if (detailMode) {
+                    const detail = await this.callFunction("readSharedTransaction", { ID });
+                    this._setDetail(detail);
+                    await this._refreshAvailable();
+                } else {
+                    await this._loadTransactions();
+                }
+                const message = result.Message || this.getText("cancelSharedTransactionPartial", [
+                    result.CancelledDocuments || 0, result.TotalDocuments || 0
+                ]);
+                if (result.Status === "Cancelled") MessageBox.success(message);
+                else MessageBox.warning(message, { title: this.getText("cancelSessionIncompleteTitle") });
+            } catch (error) {
+                // A transport failure can happen after SAP accepted the request;
+                // reload the transaction state before allowing another attempt.
+                const transactionNo = transaction?.TransactionNo || vm.getProperty("/TransactionNo");
+                this.notifyMaterialReportChanged("shared", {
+                    transactionNos: transactionNo ? [transactionNo] : []
+                });
+                if (detailMode) {
+                    try {
+                        const refreshed = await this.callFunction("readSharedTransaction", { ID });
+                        this._setDetail(refreshed);
+                    } catch (refreshError) { console.warn("Could not refresh Shared Nursing after transaction cancellation", refreshError); }
+                } else {
+                    try { await this._loadTransactions(); }
+                    catch (refreshError) { console.warn("Could not refresh Shared Nursing transactions after cancellation", refreshError); }
+                }
+                this.showError(error);
+            } finally {
+                vm.setProperty("/busy", false);
+                if (detailMode) this._syncSelection();
+                this._cancellingSharedTransaction = false;
+            }
+        },
+
+        _cancelSharedItems: async function (contexts, reason) {
+            if (this._cancellingSharedItems) return;
+            this._cancellingSharedItems = true;
+            const vm = this._vm();
+            vm.setProperty("/busy", true);
+            this._syncSelection();
+            try {
+                let response;
+                try {
+                    response = await this.callAction("cancelSharedItems", {
+                        ids: contexts.map(context => context.getProperty("ID")), reason
+                    });
+                } catch (error) {
+                    console.error("Shared Nursing cancellation action failed", error);
+                    this.showError(error);
+                    return;
+                }
+                // OData V4 serializes a collection-valued action result under `value`,
+                // matching cancelCaseItems and the other collection actions in this app.
+                const rows = rowsFrom(response && response.value !== undefined ? response.value : response);
+                const cancelled = rows.filter(row => isCancellationSuccess(row.CancellationSucceeded)).length;
+                const failed = rows.length - cancelled;
+                const details = rows.map(row => `${row.TransactionNo || vm.getProperty("/TransactionNo")} · ${row.Line || ""} · ${row.Material || row.ID}: ${row.Status}${row.Message ? ` (${row.Message})` : ""}`);
+                const byId = new Map(rows.map(row => [String(row.ID), row]));
+                const updatedItems = (vm.getProperty("/Items") || []).map(item => {
+                    const result = byId.get(String(item.ID));
+                    if (!result) return item;
+                    const succeeded = isCancellationSuccess(result.CancellationSucceeded);
+                    return {
+                        ...item,
+                        StatusCode: result.Status || (succeeded ? "Ready" : item.StatusCode),
+                        StatusMessage: result.Message || "",
+                        ...(succeeded ? {
+                            SAPMaterialDocument: "", SAPMaterialDocumentYear: "", SAPMaterialDocumentItem: "",
+                            BatchDetails: "", Available: null
+                        } : {})
+                    };
+                });
+                vm.setProperty("/Items", updatedItems);
+                const statuses = updatedItems.map(item => item.StatusCode);
+                const hasPosted = statuses.includes("Posted");
+                const hasBlocked = statuses.includes("Blocked");
+                const hasPosting = statuses.includes("Posting");
+                const allFinal = statuses.length > 0 && statuses.every(status => ["Posted", "Blocked"].includes(status));
+                const transactionLocked = hasBlocked || hasPosting || allFinal;
+                vm.setProperty("/TransactionLocked", transactionLocked);
+                vm.setProperty("/TransactionStatus", hasPosted && statuses.some(status => status === "Ready" || status === "Draft")
+                    ? "PartiallyPosted" : hasPosted ? "Posted" : hasBlocked ? "Blocked"
+                        : statuses.some(status => status === "Ready") ? "Ready" : "Draft");
+                this.byId("sharedItemsTable").removeSelections(true);
+                // Refresh the durable SAP history as well as the visible line status.
+                // The cancellation result updates local rows, but its reversal document
+                // references are read from SharedItemCancellations by this function.
+                const transactionID = vm.getProperty("/ID");
+                if (transactionID) {
+                    try {
+                        const refreshed = await this.callFunction("readSharedTransaction", { ID: transactionID });
+                        this._setDetail(refreshed);
+                    } catch (refreshError) {
+                        console.warn("Shared Nursing cancellation succeeded, but its history refresh failed:", refreshError);
+                    }
+                }
+                this.notifyMaterialReportChanged("shared", {
+                    recordIds: contexts.map(context => context.getProperty("ID")),
+                    transactionNos: [vm.getProperty("/TransactionNo")]
+                });
+                const hasCompleteResults = rows.length === contexts.length;
+                const message = hasCompleteResults
+                    ? `${this.getText("cancelSharedItemsResult", [cancelled, failed])}\n\n${details.join("\n")}`
+                    : this.getText("sharedCancelResultsMissing", [contexts.length, rows.length]);
+                await this._refreshAvailable();
+                (failed || !hasCompleteResults ? MessageBox.warning : MessageBox.success)(message);
+            } catch (error) {
+                this.showError(error);
+            } finally {
+                vm.setProperty("/busy", false);
+                this._syncSelection();
+                this._cancellingSharedItems = false;
+            }
+        },
+
         onPostSelected: async function () {
             const vm = this._vm(), table = this.byId("sharedItemsTable");
             const selectedIDs = [...new Set((table ? table.getSelectedContexts() : [])
@@ -632,14 +938,24 @@ sap.ui.define([
             if (invalid) return MessageBox.error(invalid.StatusMessage || this._qtyError(invalid, invalid.Quantity) || this.getText("enterQtyFirst"));
             if (vm.getProperty("/TransactionLocked")) return;
             vm.setProperty("/busy", true);
+            let detailWasSaved = false;
+            let reportWasNotified = false;
+            let savedDetail;
             try {
                 const saved = await this._persistDetail();
+                savedDetail = saved;
+                detailWasSaved = true;
                 const persistedIDs = new Set((saved.Items || []).map(item => item.ID));
                 const idsToPost = selectedIDs.filter(id => persistedIDs.has(id));
                 if (!idsToPost.length) throw new Error(this.getText("sharedSelectLines"));
                 const result = await this.callAction("postSharedTransaction", {
                     input: { TransactionID: saved.ID, ItemIDs: JSON.stringify(idsToPost) }
                 });
+                this.notifyMaterialReportChanged("shared", {
+                    recordIds: idsToPost,
+                    transactionNos: [saved.TransactionNo]
+                });
+                reportWasNotified = true;
                 const refreshed = await this.callFunction("readSharedTransaction", { ID: saved.ID });
                 this._setDetail(refreshed);
                 table.removeSelections(true);
@@ -652,7 +968,13 @@ sap.ui.define([
                     MessageBox.success([sapMessage, docs.length ? `${this.getText("filterSapDoc")}: ${docs.join(", ")}` : ""].filter(Boolean).join("\n"));
                 } else MessageBox.warning(sapMessage || result.Status);
                 await this._loadTransactions();
-            } catch (error) { this.showError(error); }
+            } catch (error) {
+                if (detailWasSaved && !reportWasNotified) this.notifyMaterialReportChanged("shared", {
+                    recordIds: selectedIDs,
+                    transactionNos: [savedDetail?.TransactionNo || vm.getProperty("/TransactionNo")]
+                });
+                this.showError(error);
+            }
             finally { vm.setProperty("/busy", false); }
         }
     });

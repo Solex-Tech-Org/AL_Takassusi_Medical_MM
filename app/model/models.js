@@ -12,6 +12,7 @@ sap.ui.define(["sap/ui/model/json/JSONModel"], function (JSONModel) {
         // صفحة الـ Filters + Cases
         createCaseModel: () => new JSONModel({
             busy: false, periodText: "", selectedCount: 0, selectedText: "", canClearFilters: false,
+            canPostSelected: false, canCancelSelected: false,
             HospitalFilter: "", ModalityFilter: "", Hospitals: [], Modalities: []
         }),
         createSharedModel: () => new JSONModel({
@@ -22,7 +23,8 @@ sap.ui.define(["sap/ui/model/json/JSONModel"], function (JSONModel) {
             TransactionFilter: "", PostingDateFilter: "", StatusFilter: "ALL", canClearSharedFilters: false,
             Items: [], MaterialDialogResults: [], MaterialDialogSelected: [],
             MaterialDialogMessage: "", MaterialDialogMessageType: "Information", MaterialDialogBusy: false,
-            SelectedItemIDs: [], ErrorMessage: "", busy: false, ClientRequestId: crypto.randomUUID()
+            SelectedItemIDs: [], selectedCount: 0, selectedText: "", canPostSelected: false, canCancelSelected: false,
+            ErrorMessage: "", busy: false, ClientRequestId: crypto.randomUUID()
         })
     };
 });

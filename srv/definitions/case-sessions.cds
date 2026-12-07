@@ -53,5 +53,5 @@ extend service MaterialConsumptionService {
     // حذف معاملة غير مُرحّلة وحالاتها التابعة.
     action deleteSession(ID: UUID) returns DeleteSessionResult;
     // إلغاء مستندات SAP المرتبطة بكل الحالات داخل المعاملة (header-level).
-    action cancelSession(ID: UUID) returns CancelSessionResult;
+    action cancelSession(ID: UUID, reason: String(255)) returns CancelSessionResult;
 }

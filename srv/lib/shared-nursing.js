@@ -1,6 +1,6 @@
 'use strict';
 const cds = require('@sap/cds');
-const { SELECT, INSERT } = cds.ql;
+const { SELECT, INSERT, UPDATE } = cds.ql;
 const V = require('../../common/validation/validators');
 const payload = require('../../common/integration/payload-builder');
 const { getS4Api, NotConfiguredError, getRemotePostingConfigIssues } = require('../../common/integration/s4-material-api');
@@ -13,6 +13,7 @@ const cfg = () => cds.env.aaml || {};
 const truthy = value => value === true || value === 1
   || ['true', 'x', '1'].includes(String(value ?? '').trim().toLowerCase());
 const useRemoteSharedReads = () => remoteReadsEnabled() || remotePostingEnabled('NursingShared');
+const activeSharedTransactionCancellations = new Set();
 console.info('[shared-nursing] startup posting configuration', {
   nodeEnv: process.env.NODE_ENV || null,
   profiles: cds.env.profiles || [],
@@ -424,13 +425,95 @@ function transactionItemResult(item, head) {
   };
 }
 
+function sharedItemPostingHistory(item, head, cancellationRows) {
+  const groups = new Map();
+  const addDocument = (version, document, year) => {
+    const doc = String(document || '').trim();
+    const docYear = String(year || '').trim();
+    if (!doc || !docYear) return null;
+    const key = `${Number(version || 1)}|${docYear}|${doc}`;
+    if (!groups.has(key)) groups.set(key, {
+      PostingVersion: Number(version || 1), OriginalDocument: doc, OriginalDocumentYear: docYear,
+      OriginalPostingDate: '', OriginalDocumentItems: new Set(), ItemCancellations: []
+    });
+    return groups.get(key);
+  };
+  const dateValue = value => value instanceof Date ? value.toISOString().slice(0, 10) : String(value || '').slice(0, 10);
+
+  for (const cancellation of cancellationRows || []) {
+    const entry = addDocument(cancellation.PostingVersion, cancellation.OriginalDocument, cancellation.OriginalDocumentYear);
+    if (!entry) continue;
+    const originalItem = String(cancellation.OriginalDocumentItem || '').trim();
+    if (originalItem) entry.OriginalDocumentItems.add(originalItem);
+    entry.OriginalPostingDate ||= dateValue(cancellation.OriginalPostingDate);
+    entry.ItemCancellations.push({
+      OriginalDocumentItem: originalItem,
+      OriginalPostingDate: dateValue(cancellation.OriginalPostingDate),
+      Status: cancellation.Status || 'Unknown',
+      ReversalDocument: cancellation.ReversalDocument || '',
+      ReversalDocumentYear: cancellation.ReversalDocumentYear || '',
+      ReversalDocumentItem: cancellation.ReversalDocumentItem || '',
+      ReversalPostingDate: dateValue(cancellation.ReversalPostingDate),
+      Reason: cancellation.Reason || '',
+      Message: cancellation.Message || ''
+    });
+  }
+
+  const currentVersion = Number(item.PostingVersion || 1);
+  const currentRefs = new Map();
+  const addCurrentRef = (document, year, itemNumber) => {
+    const entry = addDocument(currentVersion, document, year);
+    if (!entry) return;
+    const number = String(itemNumber || '').trim();
+    if (number) entry.OriginalDocumentItems.add(number);
+    currentRefs.set(`${entry.OriginalDocumentYear}|${entry.OriginalDocument}`, entry);
+  };
+  for (const allocation of parseBatchAllocations(item.BatchAllocationsJson)) {
+    addCurrentRef(allocation.SAPMaterialDocument || item.SAPMaterialDocument,
+      allocation.SAPMaterialDocumentYear || item.SAPMaterialDocumentYear,
+      allocation.SAPMaterialDocumentItem);
+  }
+  addCurrentRef(item.SAPMaterialDocument, item.SAPMaterialDocumentYear, item.SAPMaterialDocumentItem);
+
+  return [...groups.values()]
+    .sort((left, right) => right.PostingVersion - left.PostingVersion
+      || left.OriginalDocumentYear.localeCompare(right.OriginalDocumentYear)
+      || left.OriginalDocument.localeCompare(right.OriginalDocument))
+    .map(entry => {
+      const cancellations = entry.ItemCancellations;
+      const fullyReversed = cancellations.length > 0 && cancellations.every(row => row.Status === 'Cancelled');
+      const active = effectiveItemStatus(item, head) === 'Posted'
+        && currentRefs.has(`${entry.OriginalDocumentYear}|${entry.OriginalDocument}`);
+      const cancellationStatus = cancellations.find(row => ['Uncertain', 'Processing', 'Failed'].includes(row.Status))?.Status;
+      return {
+        PostingVersion: entry.PostingVersion,
+        Current: active,
+        Status: fullyReversed ? 'Reversed' : (cancellationStatus || 'Posted'),
+        OriginalDocument: entry.OriginalDocument,
+        OriginalDocumentYear: entry.OriginalDocumentYear,
+        OriginalDocumentItems: [...entry.OriginalDocumentItems].sort((left, right) => left.localeCompare(right)),
+        OriginalPostingDate: entry.OriginalPostingDate || (active ? dateValue(head.PostingDate) : ''),
+        ItemCancellations: cancellations
+      };
+    });
+}
+
 async function transactionDetail(ID) {
   const head = await SELECT.one.from(E().SharedConsumptions).where({ ID });
   if (!head) throw new Error(`Shared Nursing transaction ${ID} was not found`);
   const allHeads = await SELECT.from(E().SharedConsumptions).columns('ID', 'TransactionNo', 'createdAt', 'PostingDate');
   const transactionNo = transactionNumbers(allHeads).get(String(head.ID)) || nextTransactionNo(allHeads);
-  const items = await SELECT.from(E().SharedConsumptionItems).where({ Parent_ID: ID }).orderBy('Line asc');
+  const [items, cancellations] = await Promise.all([
+    SELECT.from(E().SharedConsumptionItems).where({ Parent_ID: ID }).orderBy('Line asc'),
+    SELECT.from(E().SharedItemCancellations).where({ Shared_ID: ID })
+  ]);
   const summary = summarizeTransaction(head, items);
+  const cancellationsByItem = new Map();
+  for (const cancellation of cancellations) {
+    const key = String(cancellation.SharedItem_ID || '');
+    if (!cancellationsByItem.has(key)) cancellationsByItem.set(key, []);
+    cancellationsByItem.get(key).push(cancellation);
+  }
   return {
     ID: head.ID,
     TransactionNo: transactionNo,
@@ -443,25 +526,65 @@ async function transactionDetail(ID) {
     ProfitCenter: head.ProfitCenter || '',
     Status: summary.status,
     Message: head.ErrorMessage || '',
-    Items: items.map(item => transactionItemResult(item, head))
+    Items: items.map(item => ({
+      ...transactionItemResult(item, head),
+      PostingVersion: Number(item.PostingVersion || 1),
+      PostingHistoryData: JSON.stringify(sharedItemPostingHistory(item, head, cancellationsByItem.get(String(item.ID)) || []))
+    }))
   };
 }
 
-async function listTransactions() {
-  const heads = await SELECT.from(E().SharedConsumptions).orderBy('createdAt desc');
+async function listTransactions({ fromDate, toDate } = {}) {
+  const headsQuery = SELECT.from(E().SharedConsumptions);
+  if (fromDate && toDate) {
+    headsQuery.where({ PostingDate: { '>=': fromDate, '<=': toDate } });
+  }
+  const heads = await headsQuery.orderBy('createdAt desc');
   if (!heads.length) return [];
   const transactionNoById = transactionNumbers(heads);
   const headIds = heads.map(head => head.ID);
-  const [allItems, postingLogs] = await Promise.all([
+  const [allItems, postingLogs, movementConfig, cancellationRows] = await Promise.all([
     SELECT.from(E().SharedConsumptionItems).where({ Parent_ID: { in: headIds } }).orderBy('Line asc'),
-    SELECT.from(E().PostingLogs).columns('Shared_ID').where({ Shared_ID: { in: headIds } })
+    SELECT.from(E().PostingLogs).columns('Shared_ID').where({ Shared_ID: { in: headIds } }),
+    SELECT.one.from(E().MovementTypeConfig).where({ Scenario: 'NursingShared' }),
+    SELECT.from(E().SharedItemCancellations).where({
+      Shared_ID: { in: headIds }, Status: { in: ['Processing', 'Uncertain'] }
+    })
   ]);
   const transactionsWithPostingHistory = new Set(postingLogs.map(row => String(row.Shared_ID)));
   const byHead = new Map(headIds.map(ID => [String(ID), []]));
+  const cancellationRowsByItem = new Map();
+  cancellationRows.forEach(record => {
+    const key = String(record.SharedItem_ID || '');
+    if (!cancellationRowsByItem.has(key)) cancellationRowsByItem.set(key, []);
+    cancellationRowsByItem.get(key).push(record);
+  });
   allItems.forEach(item => byHead.get(String(item.Parent_ID))?.push(item));
   return heads.map(head => {
     const items = byHead.get(String(head.ID)) || [];
     const summary = summarizeTransaction(head, items);
+    const itemStatusCounts = new Map();
+    items.forEach(item => {
+      const status = effectiveItemStatus(item, head);
+      itemStatusCounts.set(status, (itemStatusCounts.get(status) || 0) + 1);
+    });
+    const statusOrder = ['Ready', 'Posted', 'Error', 'Blocked', 'Posting', 'Draft'];
+    const itemStatusSummary = [...itemStatusCounts.entries()]
+      .sort(([left], [right]) => {
+        const leftOrder = statusOrder.indexOf(left);
+        const rightOrder = statusOrder.indexOf(right);
+        return (leftOrder < 0 ? statusOrder.length : leftOrder) - (rightOrder < 0 ? statusOrder.length : rightOrder)
+          || left.localeCompare(right);
+      })
+      .map(([status, count]) => `${status}: ${count}`)
+      .join(' · ');
+    const postedItems = items.filter(item => effectiveItemStatus(item, head) === 'Posted');
+    const hasUncertainLine = items.some(item => ['Blocked', 'Posting'].includes(effectiveItemStatus(item, head)));
+    const activeCancellation = postedItems.some(item => {
+      const version = Number(item.PostingVersion || 1);
+      return cancellationRowsByItem.get(String(item.ID))?.some(record =>
+        Number(record.PostingVersion || 1) === version && ['Processing', 'Uncertain'].includes(record.Status));
+    });
     return {
       ID: head.ID,
       TransactionNo: transactionNoById.get(String(head.ID)) || '',
@@ -472,9 +595,13 @@ async function listTransactions() {
       StorageLocation: head.StorageLocation || '',
       CostCenter: head.CostCenter || '',
       ProfitCenter: head.ProfitCenter || '',
+      GoodsMovementType: movementConfig?.GoodsMovementType || '',
       Status: summary.status,
       TotalItems: items.length,
       PostedItems: summary.postedItems,
+      ItemStatusSummary: itemStatusSummary,
+      CancellableDocuments: summary.documents.length,
+      CanCancel: postedItems.length > 0 && !hasUncertainLine && !activeCancellation,
       SAPDocuments: summary.documents.join(', '),
       Message: head.ErrorMessage || '',
       createdAt: head.createdAt,
@@ -515,6 +642,665 @@ async function deleteTransaction(req) {
   await cds.ql.DELETE.from(SharedConsumptionItems).where({ Parent_ID: ID });
   await cds.ql.DELETE.from(SharedConsumptions).where({ ID });
   return { ID, TransactionNo: transactionNo, DeletedItems: items.length };
+}
+
+const isCancelledSapItem = value => value === true || value === 'true' || value === 'X' || value === 'x' || value === 1 || value === '1';
+const isIsoPostingDate = value => {
+  const date = String(value || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+};
+
+async function resolveSharedReversalItem(s4, original, document, year, responseItem) {
+  if (!document || !year) return null;
+  const rows = await s4.findDocumentItems(document, year, 'NursingShared', true);
+  let matches = rows.filter(item => String(item.Material || '').trim() === String(original.Material || '').trim()
+    && (!original.Batch || String(item.Batch || '').trim() === String(original.Batch).trim())
+    && String(item.Plant || '').trim() === String(original.Plant || '').trim()
+    && String(item.StorageLocation || '').trim() === String(original.StorageLocation || '').trim()
+    && (original.QuantityInBaseUnit == null || !Number.isFinite(Number(item.QuantityInBaseUnit))
+      || Math.abs(Math.abs(Number(item.QuantityInBaseUnit)) - Math.abs(Number(original.QuantityInBaseUnit))) < 0.0005));
+  if (responseItem) matches = matches.filter(item => String(item.MaterialDocumentItem || '').trim() === String(responseItem).trim());
+  return matches.length === 1 ? String(matches[0].MaterialDocumentItem || '').trim() || null : null;
+}
+
+/** Cancel selected posted Shared Nursing lines item-by-item and reopen successful lines for reposting. */
+async function cancelSharedItems(ids, { reason = null } = {}) {
+  const { SharedConsumptions, SharedConsumptionItems, SharedItemCancellations } = E();
+  const requestedIDs = [...new Set((ids || []).map(value => String(value || '').trim()).filter(Boolean))];
+  if (!requestedIDs.length) {
+    console.warn('[shared-nursing] cancellation request contained no item IDs');
+    throw new Error('Select at least one Shared Nursing item to cancel.');
+  }
+
+  const [selectedRows, itemCancellations] = await Promise.all([
+    SELECT.from(SharedConsumptionItems).where({ ID: { in: requestedIDs } }),
+    SELECT.from(SharedItemCancellations).where({ SharedItem_ID: { in: requestedIDs } })
+  ]);
+  const rowsById = new Map(selectedRows.map(row => [String(row.ID), row]));
+  const parentIDs = [...new Set(selectedRows.map(row => row.Parent_ID).filter(Boolean))];
+  const parentRows = parentIDs.length
+    ? await SELECT.from(SharedConsumptions).where({ ID: { in: parentIDs } }) : [];
+  const headsById = new Map(parentRows.map(row => [String(row.ID), row]));
+  const cancellationByKey = new Map(itemCancellations.map(record => [
+    `${record.SharedItem_ID}|${record.PostingVersion}|${record.OriginalDocumentYear}|${record.OriginalDocument}|${record.OriginalDocumentItem}`,
+    record
+  ]));
+  const outcomes = new Map();
+  const changedParents = new Set();
+  const s4 = getS4Api();
+  const makeResult = (item, head, message, succeeded = false) => ({
+    ID: item.ID, TransactionNo: head?.TransactionNo || '', Line: item.Line, Material: item.Material,
+    Status: item.Status || 'NotFound', Message: message || item.Message || '', CancellationSucceeded: succeeded
+  });
+
+  for (const id of requestedIDs) {
+    const item = rowsById.get(id);
+    const head = item && headsById.get(String(item.Parent_ID));
+    if (!item || !head) {
+      outcomes.set(id, { ID: id, Status: 'NotFound', Message: 'Shared Nursing material line was not found.', CancellationSucceeded: false });
+      continue;
+    }
+    if (item.Status !== 'Posted') {
+      outcomes.set(id, makeResult(item, head, 'Only a currently posted Shared Nursing line can be cancelled.'));
+      continue;
+    }
+
+    const version = Number(item.PostingVersion || 1);
+    const refs = new Map();
+    let unresolvedReference = false;
+    const addRef = (document, year, sapItem) => {
+      const doc = String(document || '').trim(), docYear = String(year || '').trim(), line = String(sapItem || '').trim();
+      if (!doc && !docYear && !line) return;
+      if (!doc || !docYear || !line) { unresolvedReference = true; return; }
+      refs.set(`${docYear}|${doc}|${line}`, { document: doc, year: docYear, item: line });
+    };
+    const allocations = parseBatchAllocations(item.BatchAllocationsJson);
+    if (allocations.length) {
+      for (const allocation of allocations) addRef(
+        allocation.SAPMaterialDocument || item.SAPMaterialDocument,
+        allocation.SAPMaterialDocumentYear || item.SAPMaterialDocumentYear,
+        allocation.SAPMaterialDocumentItem
+      );
+    }
+    addRef(item.SAPMaterialDocument, item.SAPMaterialDocumentYear, item.SAPMaterialDocumentItem);
+    if (unresolvedReference || !refs.size) {
+      outcomes.set(id, makeResult(item, head, 'One or more SAP item references are missing. Refresh the Shared Nursing line before cancelling.'));
+      continue;
+    }
+
+    let failed = false;
+    for (const ref of refs.values()) {
+      const key = `${id}|${version}|${ref.year}|${ref.document}|${ref.item}`;
+      let record = cancellationByKey.get(key);
+      if (record?.Status === 'Cancelled') continue;
+      if (['Processing', 'Uncertain'].includes(record?.Status)) {
+        failed = true;
+        outcomes.set(id, makeResult(item, head,
+          `Cancellation of SAP item ${ref.document}/${ref.year}/${ref.item} is ${record.Status.toLowerCase()}; verify SAP before retrying.`));
+        break;
+      }
+
+      let verifiedSapItem = null;
+      let originalPostingDate = null;
+      try {
+        const sapItems = await s4.findDocumentItems(ref.document, ref.year, 'NursingShared', true);
+        verifiedSapItem = sapItems.find(row => String(row.MaterialDocumentItem || '').trim() === ref.item) || null;
+        if (!verifiedSapItem) throw new Error(`SAP item ${ref.document}/${ref.year}/${ref.item} could not be verified; no cancellation was sent.`);
+        if (isCancelledSapItem(verifiedSapItem.GoodsMovementIsCancelled)) {
+          const message = 'SAP already marks this item cancelled, but its reversal reference is not recorded locally. No duplicate cancellation was sent; reconcile the reversal before reposting.';
+          const values = {
+            SharedItem_ID: id, Shared_ID: head.ID, TransactionNo: head.TransactionNo || null, PostingVersion: version,
+            Hospital: head.Hospital_Code || null, Modality: head.Modality_Code || null,
+            Material: item.Material, OriginalDocument: ref.document, OriginalDocumentYear: ref.year,
+            OriginalDocumentItem: ref.item,
+            OriginalPostingDate: isIsoPostingDate(verifiedSapItem.PostingDate) ? verifiedSapItem.PostingDate : null,
+            Status: 'Uncertain',
+            Reason: reason ? String(reason).slice(0, 255) : null, Message: message
+          };
+          if (record?.ID) await UPDATE(SharedItemCancellations, record.ID).with(values);
+          else {
+            const ID = cds.utils.uuid();
+            await INSERT.into(SharedItemCancellations).entries({ ID, ...values });
+            record = { ID, ...values };
+            cancellationByKey.set(key, record);
+          }
+          failed = true;
+          outcomes.set(id, makeResult(item, head, message));
+          break;
+        }
+
+        originalPostingDate = await s4.getMaterialDocumentPostingDate(ref.document, ref.year, 'NursingShared');
+        if (!isIsoPostingDate(originalPostingDate))
+          throw new Error(`Original SAP PostingDate could not be determined for ${ref.document}/${ref.year}; no cancellation was sent.`);
+        const base = {
+          SharedItem_ID: id, Shared_ID: head.ID, TransactionNo: head.TransactionNo || null,
+          Hospital: head.Hospital_Code || null, Modality: head.Modality_Code || null,
+          PostingVersion: version, Material: item.Material,
+          OriginalDocument: ref.document, OriginalDocumentYear: ref.year, OriginalDocumentItem: ref.item,
+          OriginalPostingDate: originalPostingDate, Status: 'Processing',
+          AttemptCount: Number(record?.AttemptCount || 0) + 1,
+          Reason: reason ? String(reason).slice(0, 255) : null, Message: null
+        };
+        if (record?.ID) {
+          await UPDATE(SharedItemCancellations, record.ID).with(base);
+          record = { ...record, ...base };
+        } else {
+          const ID = cds.utils.uuid();
+          try {
+            await INSERT.into(SharedItemCancellations).entries({ ID, ...base });
+            record = { ID, ...base };
+            cancellationByKey.set(key, record);
+          } catch (insertError) {
+            const concurrent = await SELECT.one.from(SharedItemCancellations).where({
+              SharedItem_ID: id, PostingVersion: version, OriginalDocument: ref.document,
+              OriginalDocumentYear: ref.year, OriginalDocumentItem: ref.item
+            });
+            if (!concurrent) {
+              insertError.sharedItemCancellationPersistFailed = true;
+              throw insertError;
+            }
+            cancellationByKey.set(key, concurrent);
+            failed = true;
+            outcomes.set(id, makeResult(item, head, `SAP item ${ref.document}/${ref.year}/${ref.item} is already being cancelled. Refresh before retrying.`));
+            break;
+          }
+        }
+
+        let cancellationSent = false;
+        let response;
+        try {
+          cancellationSent = true;
+          response = await s4.cancelMaterialDocumentItem({
+            MaterialDocument: ref.document,
+            MaterialDocumentYear: ref.year,
+            MaterialDocumentItem: ref.item,
+            PostingDate: originalPostingDate,
+            PostingScenario: 'NursingShared'
+          });
+        } catch (error) {
+          if (!(error instanceof NotConfiguredError) && cancellationSent && error.uncertain !== false) error.cancellationUncertain = true;
+          throw error;
+        }
+        if (!response?.success) {
+          const message = String(response?.Message || 'SAP rejected the item cancellation.').slice(0, 500);
+          await UPDATE(SharedItemCancellations, record.ID).with({ Status: 'Failed', Message: message });
+          failed = true;
+          outcomes.set(id, makeResult(item, head, message));
+          break;
+        }
+
+        const reversalDocument = String(response.MaterialDocument || '').trim();
+        const reversalYear = String(response.MaterialDocumentYear || '').trim();
+        let reversalItem = null;
+        let reversalPostingDate = response.ReversalPostingDate || null;
+        try {
+          reversalItem = await resolveSharedReversalItem(s4, verifiedSapItem, reversalDocument, reversalYear,
+            response.MaterialDocumentItem);
+        } catch (lookupError) {
+          console.warn('[shared-nursing] Could not resolve reversal item reference', lookupError.message || lookupError);
+        }
+        if (!reversalPostingDate && reversalDocument && reversalYear) {
+          try { reversalPostingDate = await s4.getMaterialDocumentPostingDate(reversalDocument, reversalYear, 'NursingShared'); }
+          catch { reversalPostingDate = null; }
+        }
+        let refreshedOriginals;
+        try { refreshedOriginals = await s4.findDocumentItems(ref.document, ref.year, 'NursingShared', true); }
+        catch (verifyError) {
+          const message = `SAP accepted cancellation but original item ${ref.document}/${ref.year}/${ref.item} could not be re-read: ${String(verifyError.message || verifyError).slice(0, 300)}`;
+          await UPDATE(SharedItemCancellations, record.ID).with({ Status: 'Uncertain', ReversalDocument: reversalDocument || null,
+            ReversalDocumentYear: reversalYear || null, ReversalDocumentItem: reversalItem || null,
+            ReversalPostingDate: reversalPostingDate || null, Message: message });
+          failed = true;
+          outcomes.set(id, makeResult(item, head, message));
+          break;
+        }
+        const refreshedOriginal = refreshedOriginals.find(row => String(row.MaterialDocumentItem || '').trim() === ref.item);
+        if (!isCancelledSapItem(refreshedOriginal?.GoodsMovementIsCancelled) || !reversalDocument || !reversalYear
+          || !reversalItem || !reversalPostingDate) {
+          const message = `SAP item cancellation for ${ref.document}/${ref.year}/${ref.item} could not be verified with its original and reversal item references.`;
+          await UPDATE(SharedItemCancellations, record.ID).with({ Status: 'Uncertain', ReversalDocument: reversalDocument || null,
+            ReversalDocumentYear: reversalYear || null, ReversalDocumentItem: reversalItem || null,
+            ReversalPostingDate: reversalPostingDate || null, Message: message });
+          failed = true;
+          outcomes.set(id, makeResult(item, head, message));
+          break;
+        }
+        const values = {
+          Status: 'Cancelled', ReversalDocument: reversalDocument, ReversalDocumentYear: reversalYear,
+          ReversalDocumentItem: reversalItem, ReversalPostingDate: reversalPostingDate,
+          Message: String(response.Message || 'SAP material-document item cancelled successfully.').slice(0, 500)
+        };
+        await UPDATE(SharedItemCancellations, record.ID).with(values);
+        record = { ...record, ...values };
+        cancellationByKey.set(key, record);
+      } catch (error) {
+        if (error.sharedItemCancellationPersistFailed) {
+          failed = true;
+          outcomes.set(id, makeResult(item, head,
+            `The item-cancellation audit record could not be saved, so no SAP cancellation was sent: ${String(error.message || error).slice(0, 300)}`));
+          break;
+        }
+        const status = error.cancellationUncertain ? 'Uncertain' : 'Failed';
+        const message = String(error.message || error).slice(0, 500);
+        if (record?.ID) await UPDATE(SharedItemCancellations, record.ID).with({ Status: status, Message: message });
+        else {
+          const ID = cds.utils.uuid();
+          const values = {
+            ID, SharedItem_ID: id, Shared_ID: head.ID, TransactionNo: head.TransactionNo || null,
+            Hospital: head.Hospital_Code || null, Modality: head.Modality_Code || null,
+            PostingVersion: version, Material: item.Material,
+            OriginalDocument: ref.document, OriginalDocumentYear: ref.year, OriginalDocumentItem: ref.item,
+            OriginalPostingDate: originalPostingDate || (isIsoPostingDate(verifiedSapItem?.PostingDate) ? verifiedSapItem.PostingDate : null),
+            Status: status, Reason: reason ? String(reason).slice(0, 255) : null, Message: message
+          };
+          await INSERT.into(SharedItemCancellations).entries(values);
+          cancellationByKey.set(key, values);
+        }
+        failed = true;
+        outcomes.set(id, makeResult(item, head, message));
+        break;
+      }
+    }
+
+    if (!failed) {
+      const allCancelled = [...refs.values()].every(ref => cancellationByKey.get(
+        `${id}|${version}|${ref.year}|${ref.document}|${ref.item}`)?.Status === 'Cancelled');
+      if (allCancelled) {
+        await UPDATE(SharedConsumptionItems, id).with({
+          Status: 'Ready', Message: null, SAPMaterialDocument: null, SAPMaterialDocumentYear: null,
+          SAPMaterialDocumentItem: null, BatchAllocationsJson: null, AvailableAfter: null,
+          PostingVersion: version + 1
+        });
+        changedParents.add(String(head.ID));
+        outcomes.set(id, {
+          ...makeResult(item, head, 'All SAP items for the Shared Nursing line were cancelled successfully; the line is ready for reposting.', true),
+          Status: 'Ready'
+        });
+      }
+    }
+    if (failed && !outcomes.has(id)) outcomes.set(id, makeResult(item, head, 'One or more SAP items could not be cancelled. The line remains posted.'));
+  }
+
+  for (const parentID of changedParents) {
+    const head = headsById.get(parentID);
+    const items = await SELECT.from(SharedConsumptionItems).where({ Parent_ID: parentID }).orderBy('Line asc');
+    const summary = summarizeTransaction({ ...head, Status: 'PartiallyPosted' }, items);
+    const remainingPosted = items.filter(item => effectiveItemStatus(item, { ...head, Status: 'PartiallyPosted' }) === 'Posted');
+    const firstPostedReference = remainingPosted.find(item => item.SAPMaterialDocument && item.SAPMaterialDocumentYear);
+    await UPDATE(SharedConsumptions, parentID).with({
+      Status: summary.status,
+      SAPMaterialDocument: firstPostedReference?.SAPMaterialDocument || (remainingPosted.length ? head.SAPMaterialDocument : null),
+      SAPMaterialDocumentYear: firstPostedReference?.SAPMaterialDocumentYear || (remainingPosted.length ? head.SAPMaterialDocumentYear : null),
+      ErrorMessage: null
+    });
+  }
+
+  return requestedIDs.map(id => outcomes.get(id) || {
+    ID: id, Status: 'NotFound', Message: 'Shared Nursing material line was not found.', CancellationSucceeded: false
+  });
+}
+
+/** Cancel every SAP material document belonging to a Shared Nursing transaction. */
+async function cancelSharedTransaction(ID, { reason = null } = {}) {
+  const transactionID = String(ID || '').trim();
+  if (!transactionID) throw new Error('Shared Nursing transaction ID is required.');
+  if (activeSharedTransactionCancellations.has(transactionID))
+    throw new Error('Cancellation is already in progress for this Shared Nursing transaction.');
+  activeSharedTransactionCancellations.add(transactionID);
+  try {
+    return await cancelSharedTransactionInternal(transactionID, reason);
+  } finally {
+    activeSharedTransactionCancellations.delete(transactionID);
+  }
+}
+
+async function cancelSharedTransactionInternal(transactionID, reason) {
+  const { SharedConsumptions, SharedConsumptionItems, SharedItemCancellations } = E();
+  const head = await SELECT.one.from(SharedConsumptions).where({ ID: transactionID });
+  if (!head) throw new Error('Shared Nursing transaction was not found.');
+  const [items, allHeads] = await Promise.all([
+    SELECT.from(SharedConsumptionItems).where({ Parent_ID: transactionID }).orderBy('Line asc'),
+    SELECT.from(SharedConsumptions).columns('ID', 'TransactionNo', 'createdAt', 'PostingDate')
+  ]);
+  const transactionNo = transactionNumbers(allHeads).get(String(head.ID)) || head.TransactionNo || '';
+  const postedItems = items.filter(item => effectiveItemStatus(item, head) === 'Posted');
+  if (!postedItems.length) throw new Error('This transaction has no currently posted Shared Nursing lines to cancel.');
+
+  const postedIDs = postedItems.map(item => String(item.ID));
+  const cancellationRows = await SELECT.from(SharedItemCancellations).where({ SharedItem_ID: { in: postedIDs } });
+  const recordKey = (itemID, version, ref) => `${itemID}|${version}|${ref.year}|${ref.document}|${ref.item}`;
+  const cancellationByKey = new Map(cancellationRows.map(record => [
+    recordKey(String(record.SharedItem_ID), Number(record.PostingVersion || 1), {
+      year: record.OriginalDocumentYear, document: record.OriginalDocument, item: record.OriginalDocumentItem
+    }), record
+  ]));
+  const documentsByKey = new Map();
+  const refsByItem = new Map(postedIDs.map(id => [id, []]));
+  let unresolvedReference = false;
+  const addRef = (item, document, year, itemNumber) => {
+    const doc = String(document || '').trim();
+    const docYear = String(year || '').trim();
+    const sapItem = String(itemNumber || '').trim();
+    if (!doc && !docYear && !sapItem) return;
+    if (!doc || !docYear || !sapItem) { unresolvedReference = true; return; }
+    const key = `${docYear}|${doc}`;
+    const ref = { document: doc, year: docYear, item: sapItem, itemID: String(item.ID), line: item.Line,
+      postingVersion: Number(item.PostingVersion || 1), material: item.Material };
+    const group = documentsByKey.get(key) || { key, document: doc, year: docYear, refs: new Map() };
+    group.refs.set(sapItem, ref);
+    documentsByKey.set(key, group);
+    refsByItem.get(String(item.ID)).push(ref);
+  };
+  for (const item of postedItems) {
+    const allocations = parseBatchAllocations(item.BatchAllocationsJson);
+    for (const allocation of allocations) addRef(item,
+      allocation.SAPMaterialDocument || item.SAPMaterialDocument,
+      allocation.SAPMaterialDocumentYear || item.SAPMaterialDocumentYear,
+      allocation.SAPMaterialDocumentItem);
+    addRef(item, item.SAPMaterialDocument, item.SAPMaterialDocumentYear, item.SAPMaterialDocumentItem);
+  }
+  const documents = [...documentsByKey.values()];
+  const failureResult = (message, cancelledDocuments = 0) => ({
+    ID: transactionID, TransactionNo: transactionNo,
+    Status: cancelledDocuments ? 'Partially Cancelled' : 'Cancellation Failed',
+    TotalDocuments: documents.length,
+    CancelledDocuments: cancelledDocuments,
+    FailedDocuments: Math.max(0, documents.length - cancelledDocuments),
+    Message: String(message || '').slice(0, 5000)
+  });
+  if (unresolvedReference || !documents.length || postedItems.some(item => !refsByItem.get(String(item.ID))?.length)) {
+    return failureResult('One or more posted Shared Nursing lines have missing SAP document references. Refresh SAP details before cancelling.');
+  }
+
+  const s4 = getS4Api();
+  const documentStates = new Map();
+  let requiresItemLevelFallback = false;
+  const preflightMessages = [];
+  for (const document of documents) {
+    const sapRows = await s4.findDocumentItems(document.document, document.year, 'NursingShared', true);
+    const sapByItem = new Map(sapRows.map(row => [String(row.MaterialDocumentItem || '').trim(), row]));
+    if (document.refs.size !== [...document.refs.values()].filter(ref => sapByItem.has(ref.item)).length) {
+      return failureResult(`SAP item references for ${document.document}/${document.year} could not all be verified. No transaction cancellation was sent.`);
+    }
+    const refs = [...document.refs.values()];
+    const allRefsAlreadyCancelled = refs.every(ref => {
+      const record = cancellationByKey.get(recordKey(ref.itemID, ref.postingVersion, ref));
+      return isCancelledSapItem(sapByItem.get(ref.item)?.GoodsMovementIsCancelled)
+        && record?.Status === 'Cancelled' && record.ReversalDocument && record.ReversalDocumentYear
+          && record.ReversalDocumentItem && record.ReversalPostingDate;
+    });
+    if (allRefsAlreadyCancelled) {
+      documentStates.set(document.key, { document, refs, alreadyCancelled: true });
+      continue;
+    }
+    for (const ref of refs) {
+      const sapItem = sapByItem.get(ref.item);
+      const record = cancellationByKey.get(recordKey(ref.itemID, ref.postingVersion, ref));
+      if (isCancelledSapItem(sapItem?.GoodsMovementIsCancelled)) {
+        const message = 'SAP already marks this item cancelled, but a complete reversal reference is not saved locally. No duplicate transaction cancellation was sent.';
+        if (record?.Status === 'Processing' || record?.Status === 'Uncertain') {
+          if (record.ID) await UPDATE(SharedItemCancellations, record.ID).with({ Status: 'Uncertain', Message: message });
+        } else if (!record || record.Status !== 'Cancelled') {
+          const values = {
+            SharedItem_ID: ref.itemID, Shared_ID: transactionID, TransactionNo: transactionNo || null,
+            PostingVersion: ref.postingVersion, Material: ref.material,
+            OriginalDocument: ref.document, OriginalDocumentYear: ref.year, OriginalDocumentItem: ref.item,
+            OriginalPostingDate: isIsoPostingDate(sapItem?.PostingDate) ? sapItem.PostingDate : null,
+            Status: 'Uncertain', Reason: reason ? String(reason).trim().slice(0, 255) : null, Message: message
+          };
+          if (record?.ID) await UPDATE(SharedItemCancellations, record.ID).with(values);
+          else await INSERT.into(SharedItemCancellations).entries({ ID: cds.utils.uuid(), ...values });
+        }
+        preflightMessages.push(`${document.document}/${document.year}: ${message}`);
+      } else if (['Processing', 'Uncertain'].includes(record?.Status)) {
+        preflightMessages.push(`${document.document}/${document.year}: SAP item ${ref.item} cancellation is ${String(record.Status).toLowerCase()}; verify SAP before retrying.`);
+      } else if (!sapItem) {
+        preflightMessages.push(`${document.document}/${document.year}: SAP item ${ref.item} could not be found.`);
+      }
+    }
+    if (preflightMessages.length) continue;
+
+    const expectedItems = new Set(refs.map(ref => ref.item));
+    const activeRows = sapRows.filter(row => !isCancelledSapItem(row.GoodsMovementIsCancelled));
+    const activeItemNumbers = new Set(activeRows.map(row => String(row.MaterialDocumentItem || '').trim()));
+    // SAP Cancel is safe only when this transaction owns every item in a wholly
+    // active document. Shared documents and partly cancelled documents fall back
+    // to the existing item-level flow to preserve unrelated postings.
+    const headerSafe = sapRows.length === refs.length && activeRows.length === refs.length
+      && expectedItems.size === refs.length && [...expectedItems].every(itemNumber => activeItemNumbers.has(itemNumber));
+    if (!headerSafe) requiresItemLevelFallback = true;
+    documentStates.set(document.key, { document, refs, sapRows, sapByItem, headerSafe });
+  }
+  if (preflightMessages.length) return failureResult(preflightMessages.join('\n'));
+
+  if (requiresItemLevelFallback) {
+    const lineResults = await cancelSharedItems(postedIDs, { reason });
+    const cancelledLines = lineResults.filter(row => row.CancellationSucceeded === true).length;
+    const updatedCancellations = await SELECT.from(SharedItemCancellations).where({ SharedItem_ID: { in: postedIDs } });
+    const updatedByKey = new Map(updatedCancellations.map(record => [
+      recordKey(String(record.SharedItem_ID), Number(record.PostingVersion || 1), {
+        year: record.OriginalDocumentYear, document: record.OriginalDocument, item: record.OriginalDocumentItem
+      }), record
+    ]));
+    const cancelledDocuments = documents.filter(document => [...document.refs.values()].every(ref =>
+      updatedByKey.get(recordKey(ref.itemID, ref.postingVersion, ref))?.Status === 'Cancelled')).length;
+    const message = [
+      'At least one SAP document is shared with other postings or was already partly cancelled, so the transaction was processed item-by-item to preserve remaining postings.',
+      `${cancelledLines} of ${postedItems.length} Shared Nursing line(s) were cancelled.`,
+      ...lineResults.filter(row => row.CancellationSucceeded !== true).map(row => `${row.TransactionNo || transactionNo} · ${row.Line || ''} · ${row.Material || row.ID}: ${row.Message || row.Status}`)
+    ].join('\n');
+    return {
+      ID: transactionID, TransactionNo: transactionNo,
+      Status: cancelledLines === postedItems.length ? 'Cancelled' : (cancelledLines ? 'Partially Cancelled' : 'Cancellation Failed'),
+      TotalDocuments: documents.length, CancelledDocuments: cancelledDocuments,
+      FailedDocuments: Math.max(0, documents.length - cancelledDocuments), Message: message.slice(0, 5000)
+    };
+  }
+
+  const failures = [];
+  for (const state of documentStates.values()) {
+    if (state.alreadyCancelled) continue;
+    const { document, refs, sapByItem } = state;
+    let postingDate;
+    try {
+      postingDate = await s4.getMaterialDocumentPostingDate(document.document, document.year, 'NursingShared');
+    } catch (error) {
+      failures.push(`${document.document}/${document.year}: ${String(error.message || error)}`);
+      continue;
+    }
+    if (!isIsoPostingDate(postingDate)) {
+      failures.push(`${document.document}/${document.year}: original SAP PostingDate could not be determined; no cancellation was sent.`);
+      continue;
+    }
+
+    const prepared = [];
+    let prepareFailure = '';
+    for (const ref of refs) {
+      const key = recordKey(ref.itemID, ref.postingVersion, ref);
+      let record = cancellationByKey.get(key);
+      if (record?.Status === 'Cancelled') {
+        prepareFailure = `SAP item ${ref.item} is already audited as cancelled but is still active in SAP.`;
+        break;
+      }
+      if (['Processing', 'Uncertain'].includes(record?.Status)) {
+        prepareFailure = `SAP item ${ref.item} cancellation is ${String(record.Status).toLowerCase()}; verify SAP before retrying.`;
+        break;
+      }
+      const values = {
+        SharedItem_ID: ref.itemID, Shared_ID: transactionID, TransactionNo: transactionNo || null,
+        PostingVersion: ref.postingVersion, Material: ref.material,
+        OriginalDocument: ref.document, OriginalDocumentYear: ref.year, OriginalDocumentItem: ref.item,
+        OriginalPostingDate: postingDate, Status: 'Processing',
+        AttemptCount: Number(record?.AttemptCount || 0) + 1,
+        Reason: reason ? String(reason).trim().slice(0, 255) : null, Message: null
+      };
+      try {
+        if (record?.ID) {
+          await UPDATE(SharedItemCancellations, record.ID).with(values);
+          record = { ...record, ...values };
+        } else {
+          const recordID = cds.utils.uuid();
+          await INSERT.into(SharedItemCancellations).entries({ ID: recordID, ...values });
+          record = { ID: recordID, ...values };
+        }
+        cancellationByKey.set(key, record);
+        prepared.push({ ref, record, original: sapByItem.get(ref.item) });
+      } catch (error) {
+        const concurrent = await SELECT.one.from(SharedItemCancellations).where({
+          SharedItem_ID: ref.itemID, PostingVersion: ref.postingVersion,
+          OriginalDocument: ref.document, OriginalDocumentYear: ref.year, OriginalDocumentItem: ref.item
+        });
+        prepareFailure = concurrent
+          ? `SAP item ${ref.item} is already being cancelled. Refresh before retrying.`
+          : `Cancellation audit row for SAP item ${ref.item} could not be saved: ${String(error.message || error)}`;
+        break;
+      }
+    }
+    if (prepareFailure) {
+      const message = prepareFailure.slice(0, 500);
+      for (const entry of prepared) {
+        await UPDATE(SharedItemCancellations, entry.record.ID).with({ Status: 'Failed', Message: message });
+        cancellationByKey.set(recordKey(entry.ref.itemID, entry.ref.postingVersion, entry.ref),
+          { ...entry.record, Status: 'Failed', Message: message });
+      }
+      failures.push(`${document.document}/${document.year}: ${message}`);
+      continue;
+    }
+
+    let cancellationSent = false;
+    let response;
+    try {
+      cancellationSent = true;
+      response = await s4.cancelMaterialDocument({
+        MaterialDocument: document.document,
+        MaterialDocumentYear: document.year,
+        PostingDate: postingDate,
+        PostingScenario: 'NursingShared'
+      });
+    } catch (error) {
+      const status = cancellationSent && !(error instanceof NotConfiguredError) && error.uncertain !== false ? 'Uncertain' : 'Failed';
+      const message = String(error.message || error).slice(0, 500);
+      for (const entry of prepared) {
+        await UPDATE(SharedItemCancellations, entry.record.ID).with({ Status: status, Message: message });
+        cancellationByKey.set(recordKey(entry.ref.itemID, entry.ref.postingVersion, entry.ref),
+          { ...entry.record, Status: status, Message: message });
+      }
+      failures.push(`${document.document}/${document.year}: ${message}`);
+      continue;
+    }
+    if (!response?.success) {
+      const message = String(response?.Message || 'SAP rejected the transaction-level cancellation.').slice(0, 500);
+      for (const entry of prepared) {
+        await UPDATE(SharedItemCancellations, entry.record.ID).with({ Status: 'Failed', Message: message });
+        cancellationByKey.set(recordKey(entry.ref.itemID, entry.ref.postingVersion, entry.ref),
+          { ...entry.record, Status: 'Failed', Message: message });
+      }
+      failures.push(`${document.document}/${document.year}: ${message}`);
+      continue;
+    }
+
+    const reversalDocument = String(response.MaterialDocument || '').trim();
+    const reversalYear = String(response.MaterialDocumentYear || '').trim();
+    let reversalPostingDate = response.ReversalPostingDate || null;
+    try {
+      if (!reversalDocument || !reversalYear) throw new Error('SAP accepted cancellation but returned no reversal document number and year.');
+      const [refreshedOriginals, reversalItems] = await Promise.all([
+        s4.findDocumentItems(document.document, document.year, 'NursingShared', true),
+        s4.findDocumentItems(reversalDocument, reversalYear, 'NursingShared', true)
+      ]);
+      const originalsCancelled = prepared.every(entry => refreshedOriginals.some(row =>
+        String(row.MaterialDocumentItem || '').trim() === entry.ref.item && isCancelledSapItem(row.GoodsMovementIsCancelled)));
+      if (!originalsCancelled || reversalItems.length !== prepared.length)
+        throw new Error(`SAP cancellation for ${document.document}/${document.year} could not be verified against its original and reversal item set.`);
+      if (!reversalPostingDate) reversalPostingDate = await s4.getMaterialDocumentPostingDate(reversalDocument, reversalYear, 'NursingShared');
+      if (!isIsoPostingDate(reversalPostingDate)) throw new Error(`Reversal PostingDate for ${reversalDocument}/${reversalYear} could not be verified.`);
+
+      const usedReversalItems = new Set();
+      const mapped = [];
+      for (const entry of prepared) {
+        const original = entry.original;
+        const candidates = reversalItems.filter(row => !usedReversalItems.has(String(row.MaterialDocumentItem || '').trim())
+          && String(row.Material || '').trim() === String(original.Material || '').trim()
+          && (!original.Batch || String(row.Batch || '').trim() === String(original.Batch).trim())
+          && String(row.Plant || '').trim() === String(original.Plant || '').trim()
+          && String(row.StorageLocation || '').trim() === String(original.StorageLocation || '').trim()
+          && (original.QuantityInBaseUnit == null || !Number.isFinite(Number(row.QuantityInBaseUnit))
+            || Math.abs(Math.abs(Number(row.QuantityInBaseUnit)) - Math.abs(Number(original.QuantityInBaseUnit))) < 0.0005));
+        if (candidates.length !== 1 || !String(candidates[0].MaterialDocumentItem || '').trim())
+          throw new Error(`Reversal item for ${document.document}/${document.year}/${entry.ref.item} could not be matched uniquely.`);
+        const reversalItem = String(candidates[0].MaterialDocumentItem).trim();
+        usedReversalItems.add(reversalItem);
+        mapped.push({ ...entry, reversalItem });
+      }
+      if (usedReversalItems.size !== reversalItems.length)
+        throw new Error(`SAP reversal document ${reversalDocument}/${reversalYear} contains unmatched items.`);
+      for (const entry of mapped) {
+        const values = {
+          Status: 'Cancelled', ReversalDocument: reversalDocument, ReversalDocumentYear: reversalYear,
+          ReversalDocumentItem: entry.reversalItem, ReversalPostingDate: reversalPostingDate,
+          Message: String(response.Message || 'SAP material document cancelled successfully at transaction level.').slice(0, 500)
+        };
+        await UPDATE(SharedItemCancellations, entry.record.ID).with(values);
+        cancellationByKey.set(recordKey(entry.ref.itemID, entry.ref.postingVersion, entry.ref), { ...entry.record, ...values });
+      }
+    } catch (error) {
+      const message = String(error.message || error).slice(0, 500);
+      for (const entry of prepared) {
+        await UPDATE(SharedItemCancellations, entry.record.ID).with({ Status: 'Uncertain',
+          ReversalDocument: reversalDocument || null, ReversalDocumentYear: reversalYear || null,
+          ReversalPostingDate: reversalPostingDate || null, Message: message });
+        cancellationByKey.set(recordKey(entry.ref.itemID, entry.ref.postingVersion, entry.ref), {
+          ...entry.record, Status: 'Uncertain', ReversalDocument: reversalDocument || null,
+          ReversalDocumentYear: reversalYear || null, ReversalPostingDate: reversalPostingDate || null, Message: message
+        });
+      }
+      failures.push(`${document.document}/${document.year}: ${message}`);
+    }
+  }
+
+  const reopenedIDs = [];
+  for (const item of postedItems) {
+    const itemID = String(item.ID);
+    const refs = refsByItem.get(itemID) || [];
+    const allCancelled = refs.length > 0 && refs.every(ref =>
+      cancellationByKey.get(recordKey(itemID, ref.postingVersion, ref))?.Status === 'Cancelled');
+    if (!allCancelled) continue;
+    await UPDATE(SharedConsumptionItems, itemID).with({
+      Status: 'Ready', Message: null, SAPMaterialDocument: null, SAPMaterialDocumentYear: null,
+      SAPMaterialDocumentItem: null, BatchAllocationsJson: null, AvailableAfter: null,
+      PostingVersion: Number(item.PostingVersion || 1) + 1
+    });
+    reopenedIDs.push(itemID);
+  }
+
+  const updatedItems = await SELECT.from(SharedConsumptionItems).where({ Parent_ID: transactionID }).orderBy('Line asc');
+  const summary = summarizeTransaction(head, updatedItems);
+  const remainingPosted = updatedItems.filter(item => effectiveItemStatus(item, { ...head, Status: summary.status }) === 'Posted');
+  const firstPostedReference = remainingPosted.find(item => item.SAPMaterialDocument && item.SAPMaterialDocumentYear);
+  await UPDATE(SharedConsumptions, transactionID).with({
+    Status: summary.status,
+    SAPMaterialDocument: firstPostedReference?.SAPMaterialDocument || (remainingPosted.length ? head.SAPMaterialDocument : null),
+    SAPMaterialDocumentYear: firstPostedReference?.SAPMaterialDocumentYear || (remainingPosted.length ? head.SAPMaterialDocumentYear : null),
+    ErrorMessage: failures.length ? failures.join(' | ').slice(0, 500) : null
+  });
+
+  const cancelledDocuments = documents.filter(document => [...document.refs.values()].every(ref =>
+    cancellationByKey.get(recordKey(ref.itemID, ref.postingVersion, ref))?.Status === 'Cancelled')).length;
+  const allLinesReopened = reopenedIDs.length === postedItems.length;
+  const status = allLinesReopened && cancelledDocuments === documents.length ? 'Cancelled'
+    : reopenedIDs.length ? 'Partially Cancelled' : 'Cancellation Failed';
+  const message = [
+    `${cancelledDocuments} of ${documents.length} SAP material document(s) cancelled.`,
+    `${reopenedIDs.length} of ${postedItems.length} posted Shared Nursing line(s) are ready for editing and reposting.`,
+    ...failures
+  ].join('\n');
+  return {
+    ID: transactionID, TransactionNo: transactionNo, Status: status,
+    TotalDocuments: documents.length, CancelledDocuments: cancelledDocuments,
+    FailedDocuments: Math.max(0, documents.length - cancelledDocuments), Message: message.slice(0, 5000)
+  };
 }
 
 /** Save a Shared Nursing draft or update its unposted material lines. */
@@ -566,10 +1352,10 @@ async function saveTransaction(input) {
   const desiredEditable = [];
   for (const raw of desired) {
     const itemId = String(raw.ID || '').trim();
+    const previous = itemId ? existingById.get(itemId) : null;
     if (itemId) {
       if (seenIds.has(itemId)) throw new Error(`Duplicate material row ${itemId} in the transaction`);
       seenIds.add(itemId);
-      const previous = existingById.get(itemId);
       if (previous && isLockedItem(previous, head)) continue; // posted lines are immutable
     }
     const material = String(raw.Material || '').trim();
@@ -595,6 +1381,7 @@ async function saveTransaction(input) {
       BUOM: String(raw.BUOM || '').trim().slice(0, 10) || null,
       Status: status,
       Message: message,
+      PostingVersion: Number(previous?.PostingVersion || 1),
       BatchAllocationsJson: null
     });
   }
@@ -698,7 +1485,8 @@ async function postTransaction(input) {
   const configIssues = getRemotePostingConfigIssues({ scenario: 'NursingShared' });
   if (configIssues.length) throw new Error(V.msg(configIssues));
 
-  const batchKey = payload.idempotencyKey(['SHARED-TX-POST', transactionID, ...selectedIDs.sort()]);
+  const batchKey = payload.idempotencyKey(['SHARED-TX-POST', transactionID,
+    ...selected.map(item => `${item.ID}:v${Number(item.PostingVersion || 1)}`).sort()]);
   const documentPayload = payload.shared({
     ...head,
     ID: transactionID,
@@ -1078,5 +1866,6 @@ async function post(input) {
 }
 module.exports = {
   derive, listNursingAssignments, search, validate: validateShared, post,
-  listTransactions, transactionDetail, saveTransaction, postTransaction, deleteTransaction
+  listTransactions, transactionDetail, saveTransaction, postTransaction, cancelSharedItems,
+  cancelSharedTransaction, deleteTransaction
 };

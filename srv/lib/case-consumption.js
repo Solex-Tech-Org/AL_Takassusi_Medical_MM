@@ -525,6 +525,7 @@ async function cancelCaseItems(ids, { reason = null } = {}) {
     const s4 = getS4Api();
     const outcomes = new Map();
     const reopenedIds = [];
+    const cancelledIds = new Set();
 
     for (const id of requestedIds) {
         const row = rowsById.get(id);
@@ -753,6 +754,7 @@ async function cancelCaseItems(ids, { reason = null } = {}) {
                     reversalYear: firstReversal?.ReversalDocumentYear,
                     reversalPostingDate: firstReversal?.ReversalPostingDate
                 });
+                cancelledIds.add(id);
                 reopenedIds.push(id);
                 outcomes.set(id, result(row, 'All SAP items for the case were cancelled successfully. Recalculating the case for reposting.'));
             }
@@ -765,7 +767,10 @@ async function cancelCaseItems(ids, { reason = null } = {}) {
         const recalculated = await calculateRows(reopened);
         for (const item of recalculated) outcomes.set(item.ID, item);
     }
-    return requestedIds.map(id => outcomes.get(id) || { ID: id, Status: 'NotFound', Message: 'Case was not found.' });
+    return requestedIds.map(id => ({
+        ...(outcomes.get(id) || { ID: id, Status: 'NotFound', Message: 'Case was not found.' }),
+        CancellationSucceeded: cancelledIds.has(id)
+    }));
 }
 
 // ---------------------------------------------------------------- posting

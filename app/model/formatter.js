@@ -4,7 +4,7 @@ sap.ui.define([], function () {
     const STATE = {
         Ready: "Success", Posted: "Information", Success: "Success", Blocked: "Error", NeedsCorrection: "Error", Error: "Error", BusinessError: "Error", TechnicalError: "Error",
         Reversed: "Warning", Pending: "Warning", Received: "Information", Open: "Warning", Completed: "Success",
-        Draft: "Information", Posting: "Information", PartiallyPosted: "Warning", Simulated: "Warning",
+        Draft: "Warning", Posting: "Information", PartiallyPosted: "Warning", Simulated: "Warning",
         Cancelled: "Error", "Partially Cancelled": "Warning",
         "Cancellation Failed": "Error", "Cancellation Uncertain": "Error", "Cancellation Processing": "Information"
     };
@@ -46,9 +46,11 @@ sap.ui.define([], function () {
             return `${label(h, hospitals)} / ${label(m, modalities)}`;
         },
         plantSloc: (p, s) => `${p || "-"} / ${s || "-"}`,
+        dailyClose: (id, version, status) => [id ? `DC ${String(id).slice(0, 8)}…` : "", version ? `v${version}` : "", status || ""].filter(Boolean).join(" · "),
+        sharePercent: value => (value == null || value === "" ? "" : `${(Number(value) * 100).toFixed(1)}%`),
         sharedItemCount: (posted, total) => `${Number(posted || 0)} of ${Number(total || 0)}`,
         sharedDocument: (document, year, item) => document ? `${document}/${year || ""}${item ? `/${item}` : ""}` : "",
-        sharedTransactionStatusState: status => status === "Draft" || status === "PartiallyPosted" ? "Warning" : (STATE[status] || "None"),
+        sharedTransactionStatusState: status => status === "PartiallyPosted" ? "Warning" : (STATE[status] || "None"),
         sharedQuantity: value => {
             if (value === null || value === undefined || value === "") return "";
             const text = String(value).trim();

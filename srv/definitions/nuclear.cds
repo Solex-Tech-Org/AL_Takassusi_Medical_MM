@@ -11,12 +11,15 @@ extend service MaterialConsumptionService {
             Hospital,
             Modality,
             Material,
+            MaterialDescription,
             MaterialClass,
             NuclearModel,
             ActualMci,
             MaximumMciPerVial,
             CalculatedVials,
             Batch,
+            BatchDetails,
+            BatchExpiryDetails,
             BatchSource,
             EstimatedWaste,
             Plant,
@@ -25,6 +28,10 @@ extend service MaterialConsumptionService {
             ErrorMessage,
             DailyCloseId,
             PrimaryDocumentReference,
+            SAPMaterialDocument,
+            SAPMaterialDocumentYear,
+            SAPMaterialDocumentItem,
+            SAPPostingDate,
             BatchAllocations
         }
         where

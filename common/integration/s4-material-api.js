@@ -163,6 +163,19 @@ async function remoteRowsPaged(api, path, { filter, select, orderBy, inlineCount
     return allRows;
 }
 
+async function mapWithConcurrency(items, concurrency, mapper) {
+    const results = new Array(items.length);
+    let nextIndex = 0;
+    const worker = async () => {
+        while (nextIndex < items.length) {
+            const index = nextIndex++;
+            results[index] = await mapper(items[index], index);
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+    return results;
+}
+
 async function getHospitalModalityCostCenters(hospital, modality) {
     const path = String(cfg().costCenterLookupPath || '').trim();
     if (!path.startsWith('/') || path === '/') {
@@ -794,7 +807,7 @@ class RemoteS4MaterialApi {
         };
     }
 
-    async listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType }) {
+    async listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType, documentReferences }) {
         const config = cfg();
         const itemPath = String(config.materialDocumentItemsPath || '/A_MaterialDocumentItem').trim();
         const headerPath = String(config.materialDocumentHeaderPath || config.goodsReceiptHeaderPath || '/A_MaterialDocumentHeader').trim();
@@ -808,10 +821,21 @@ class RemoteS4MaterialApi {
         // PostingDate is a header field in API_MATERIAL_DOCUMENT_SRV; the item
         // entity has no PostingDate property. First find headers in the selected
         // date range, then fetch their item rows and join the posting date here.
-        const headerFilter = [
-            `PostingDate ge datetime'${fromDate}T00:00:00'`,
-            `PostingDate le datetime'${toDate}T23:59:59'`
-        ].join(' and ');
+        const exactDocumentReferences = [...new Map((Array.isArray(documentReferences) ? documentReferences : [])
+            .map(reference => {
+                const year = String(reference.MaterialDocumentYear || reference.year || '').trim();
+                const document = String(reference.MaterialDocument || reference.document || '').trim();
+                return year && document ? [`${year}|${document}`, { year, document }] : null;
+            }).filter(Boolean)).values()];
+        const headerFilter = exactDocumentReferences.length
+            ? `(${exactDocumentReferences.map(reference =>
+                `(MaterialDocumentYear eq '${escapeOData(reference.year)}'`
+                + ` and MaterialDocument eq '${escapeOData(reference.document)}')`
+            ).join(' or ')})`
+            : [
+                `PostingDate ge datetime'${fromDate}T00:00:00'`,
+                `PostingDate le datetime'${toDate}T23:59:59'`
+            ].join(' and ');
         const headerFields = [
             'MaterialDocumentYear', 'MaterialDocument', 'PostingDate', 'DocumentDate',
             'CreationDate', 'CreatedByUser', 'MaterialDocumentHeaderText'
@@ -820,7 +844,8 @@ class RemoteS4MaterialApi {
         const headers = await remoteRowsPaged(api, headerPath, {
             filter: headerFilter,
             select: headerFields,
-            orderBy: 'PostingDate desc,MaterialDocumentYear desc,MaterialDocument desc'
+            orderBy: 'PostingDate desc,MaterialDocumentYear desc,MaterialDocument desc',
+            inlineCount: false
         });
         const headerByDocument = new Map();
         for (const header of headers) {
@@ -851,19 +876,122 @@ class RemoteS4MaterialApi {
         const fields = itemFields.join(',');
         const allRows = [];
         const documentChunkSize = 25;
+        const documentChunks = [];
         for (let offset = 0; offset < documentKeys.length; offset += documentChunkSize) {
-            const keys = documentKeys.slice(offset, offset + documentChunkSize);
+            documentChunks.push(documentKeys.slice(offset, offset + documentChunkSize));
+        }
+        const itemRowsByChunk = await mapWithConcurrency(documentChunks, 3, keys => {
             const documentFilter = keys.map(key => {
                 const [year, document] = key.split('|');
                 return `(MaterialDocumentYear eq '${escapeOData(year)}' and MaterialDocument eq '${escapeOData(document)}')`;
             }).join(' or ');
             const filter = [`(${documentFilter})`, ...itemFilters].join(' and ');
-            const rows = await remoteRowsPaged(api, itemPath, {
+            return remoteRowsPaged(api, itemPath, {
                 filter,
                 select: fields,
-                orderBy: 'MaterialDocumentYear desc,MaterialDocument desc,MaterialDocumentItem'
+                orderBy: 'MaterialDocumentYear desc,MaterialDocument desc,MaterialDocumentItem',
+                inlineCount: false
             });
-            allRows.push(...rows);
+        });
+        itemRowsByChunk.forEach(rows => allRows.push(...rows));
+
+        // The original item only carries a cancellation flag. Resolve its
+        // reversal item through SAP's ReversedMaterialDocument* references so
+        // the report can show the actual reversal document even when it was
+        // posted outside the selected original-document date range.
+        const reversalByOriginal = new Map();
+        const cancelledItems = allRows.filter(row => bool(row.GoodsMovementIsCancelled)
+            && row.MaterialDocument && row.MaterialDocumentYear && row.MaterialDocumentItem);
+        if (cancelledItems.length) {
+            try {
+                const reversalFields = [
+                    'MaterialDocumentYear', 'MaterialDocument', 'MaterialDocumentItem',
+                    'ReversedMaterialDocument', 'ReversedMaterialDocumentYear', 'ReversedMaterialDocumentItem'
+                ].join(',');
+                const reversalRows = [];
+                const reversalChunkSize = 10;
+                const originalDocuments = [...new Map(cancelledItems.map(row => {
+                    const year = String(row.MaterialDocumentYear || '');
+                    const document = String(row.MaterialDocument || '');
+                    return [`${year}|${document}`, { year, document }];
+                })).values()];
+                const originalChunks = [];
+                for (let offset = 0; offset < originalDocuments.length; offset += reversalChunkSize) {
+                    originalChunks.push(originalDocuments.slice(offset, offset + reversalChunkSize));
+                }
+                const reversalRowsByChunk = await mapWithConcurrency(originalChunks, 3, originals => {
+                    const originalFilter = originals.map(original =>
+                        `(ReversedMaterialDocumentYear eq '${escapeOData(original.year)}'`
+                        + ` and ReversedMaterialDocument eq '${escapeOData(original.document)}')`
+                    ).join(' or ');
+                    return remoteRowsPaged(api, itemPath, {
+                        filter: originalFilter,
+                        select: reversalFields,
+                        orderBy: 'MaterialDocumentYear desc,MaterialDocument desc,MaterialDocumentItem',
+                        inlineCount: false
+                    });
+                });
+                reversalRowsByChunk.forEach(rows => reversalRows.push(...rows));
+
+                const reversalDocumentKeys = [...new Set(reversalRows
+                    .filter(row => row.MaterialDocument && row.MaterialDocumentYear)
+                    .map(row => `${String(row.MaterialDocumentYear)}|${String(row.MaterialDocument)}`))];
+                const missingReversalHeaders = reversalDocumentKeys.filter(key => !headerByDocument.has(key));
+                const missingHeaderChunks = [];
+                for (let offset = 0; offset < missingReversalHeaders.length; offset += 25) {
+                    missingHeaderChunks.push(missingReversalHeaders.slice(offset, offset + 25));
+                }
+                const reversalHeadersByChunk = await mapWithConcurrency(missingHeaderChunks, 3, keys => {
+                    const filter = keys.map(key => {
+                        const [year, document] = key.split('|');
+                        return `(MaterialDocumentYear eq '${escapeOData(year)}' and MaterialDocument eq '${escapeOData(document)}')`;
+                    }).join(' or ');
+                    return remoteRowsPaged(api, headerPath, {
+                        filter,
+                        select: headerFields,
+                        orderBy: 'PostingDate desc,MaterialDocumentYear desc,MaterialDocument desc',
+                        inlineCount: false
+                    });
+                });
+                reversalHeadersByChunk.flat().forEach(header => {
+                    const year = String(header.MaterialDocumentYear || '');
+                    const document = String(header.MaterialDocument || '');
+                    if (year && document) headerByDocument.set(`${year}|${document}`, {
+                        PostingDate: dateOnly(header.PostingDate) || null,
+                        DocumentDate: dateOnly(header.DocumentDate) || null,
+                        CreationDate: dateOnly(header.CreationDate) || null,
+                        CreatedByUser: String(header.CreatedByUser || ''),
+                        MaterialDocumentHeaderText: String(header.MaterialDocumentHeaderText || '')
+                    });
+                });
+
+                const normalizedItem = value => String(value || '').trim().replace(/^0+(?=\d)/, '');
+                const targetOriginals = new Set(cancelledItems.map(row =>
+                    `${String(row.MaterialDocumentYear || '')}|${String(row.MaterialDocument || '')}|${normalizedItem(row.MaterialDocumentItem)}`));
+                for (const reversal of reversalRows) {
+                    const key = `${String(reversal.ReversedMaterialDocumentYear || '')}|`
+                        + `${String(reversal.ReversedMaterialDocument || '')}|`
+                        + normalizedItem(reversal.ReversedMaterialDocumentItem);
+                    if (!targetOriginals.has(key)) continue;
+                    const documentKey = `${String(reversal.MaterialDocumentYear || '')}|${String(reversal.MaterialDocument || '')}`;
+                    const header = headerByDocument.get(documentKey) || {};
+                    const current = reversalByOriginal.get(key);
+                    const reversalDate = dateOnly(header.PostingDate) || '';
+                    if (!current || reversalDate > current.ReversalPostingDate) {
+                        reversalByOriginal.set(key, {
+                            ReversalDocument: String(reversal.MaterialDocument || ''),
+                            ReversalDocumentYear: String(reversal.MaterialDocumentYear || ''),
+                            ReversalDocumentItem: String(reversal.MaterialDocumentItem || ''),
+                            ReversalPostingDate: reversalDate,
+                            ReversalCreatedByUser: String(header.CreatedByUser || '')
+                        });
+                    }
+                }
+            } catch (error) {
+                // Keep the main S/4 material-document report available if the
+                // optional reversal-link lookup is not supported by a tenant.
+                log.warn('Could not resolve S/4 reversal-document references', error.message || error);
+            }
         }
 
         const materialIds = [...new Set(allRows.map(row => String(row.Material || '').trim()).filter(Boolean))];
@@ -881,6 +1009,8 @@ class RemoteS4MaterialApi {
             const key = `${String(row.MaterialDocumentYear || '')}|${String(row.MaterialDocument || '')}`;
             const header = headerByDocument.get(key) || {};
             const product = productByMaterial.get(String(row.Material || '')) || {};
+            const reversal = reversalByOriginal.get(`${String(row.MaterialDocumentYear || '')}|`
+                + `${String(row.MaterialDocument || '')}|${String(row.MaterialDocumentItem || '').trim().replace(/^0+(?=\d)/, '')}`) || {};
             return {
                 MaterialDocumentYear: String(row.MaterialDocumentYear || ''),
                 MaterialDocument: String(row.MaterialDocument || ''),
@@ -902,7 +1032,12 @@ class RemoteS4MaterialApi {
                 EntryUnit: String(row.EntryUnit || product.BaseUnit || ''),
                 CostCenter: String(row.CostCenter || ''),
                 ProfitCenter: String(row.ProfitCenter || ''),
-                GoodsMovementIsCancelled: bool(row.GoodsMovementIsCancelled)
+                GoodsMovementIsCancelled: bool(row.GoodsMovementIsCancelled),
+                ReversalDocument: reversal.ReversalDocument || '',
+                ReversalDocumentYear: reversal.ReversalDocumentYear || '',
+                ReversalDocumentItem: reversal.ReversalDocumentItem || '',
+                ReversalPostingDate: reversal.ReversalPostingDate || null,
+                ReversalCreatedByUser: reversal.ReversalCreatedByUser || ''
             };
         });
     }

@@ -57,14 +57,26 @@ extend service MaterialConsumptionService {
                         'Case Consumption' as String(30)
                     )                               as Source,
                     caseRow.CaseId                  as CaseId,
+                    caseRow.SourceRecordId          as SourceRecordId,
+                    cast('' as String(20))           as TransactionNo,
                     caseRow.ServiceDate             as ServiceDate,
                     caseRow.Hospital.Code           as Hospital,
                     caseRow.Modality.Code           as Modality,
+                    caseRow.ProcedureCode           as ProcedureCode,
+                    caseRow.RISMaterialCode         as RISMaterialCode,
+                    caseRow.Quantity                as RISQuantity,
+                    caseRow.EntryUnit               as RISEntryUnit,
                     caseRow.Material                as Material,
                     caseRow.MaterialDescription     as MaterialDescription,
+                    cast(caseRow.SAPProductType as String(20)) as ProductType,
                     cast(
                         caseRow.MaterialClass as String(20)
                     )                               as MaterialClass,
+                    cast(caseRow.NuclearModel as String(20)) as NuclearModel,
+                    caseRow.ActualMci                as ActualMci,
+                    caseRow.MaximumMciPerVial        as MaximumMciPerVial,
+                    caseRow.CalculatedVials          as CalculatedVials,
+                    caseRow.EstimatedWaste           as EstimatedWaste,
                     cast(
                         coalesce(
                             caseRow.PostingQuantity, caseRow.CalculatedVials, caseRow.Quantity
@@ -76,6 +88,12 @@ extend service MaterialConsumptionService {
                         ) as String(10)
                     )                               as ConsumptionUnit,
                     caseRow.Batch                   as Batch,
+                    caseRow.BatchSource             as BatchSource,
+                    caseRow.BatchDetails            as BatchDetails,
+                    caseRow.BatchExpiryDetails      as BatchExpiryDetails,
+                    cast('' as LargeString)          as BatchAllocationsJson,
+                    cast(caseRow.PostingScenario as String(20)) as PostingScenario,
+                    cast(caseRow.PostingCategory as String(20)) as PostingCategory,
                     cast(
                         caseRow.Status as String(20)
                     )                               as Status,
@@ -85,9 +103,14 @@ extend service MaterialConsumptionService {
                     caseRow.SAPMaterialDocument     as SAPMaterialDocument,
                     caseRow.SAPMaterialDocumentYear as SAPMaterialDocumentYear,
                     caseRow.SAPMaterialDocumentItem as SAPMaterialDocumentItem,
+                    caseRow.SAPPostingDate          as SAPPostingDate,
+                    caseRow.DailyCloseId            as DailyCloseId,
                     caseRow.CostCenter              as CostCenter,
+                    cast('' as String(20))           as ProfitCenter,
                     caseRow.Plant                   as Plant,
-                    caseRow.StorageLocation         as StorageLocation
+                    caseRow.StorageLocation         as StorageLocation,
+                    caseRow.modifiedAt              as UpdatedAt,
+                    caseRow.modifiedBy              as UpdatedBy
             }
         union all
             select from db.SharedConsumptionItems as sharedItem {
@@ -98,33 +121,62 @@ extend service MaterialConsumptionService {
                     cast(
                         '' as String(40)
                     )                                         as CaseId,
+                    cast(sharedItem.ID as String(80))        as SourceRecordId,
+                    sharedItem.Parent.TransactionNo          as TransactionNo,
                     sharedItem.Parent.PostingDate             as ServiceDate,
                     sharedItem.Parent.Hospital.Code           as Hospital,
                     sharedItem.Parent.Modality.Code           as Modality,
+                    cast('' as String(40))                    as ProcedureCode,
+                    cast('' as String(40))                    as RISMaterialCode,
+                    cast(null as Decimal(15, 3))               as RISQuantity,
+                    cast('' as String(10))                     as RISEntryUnit,
                     sharedItem.Material                       as Material,
                     sharedItem.MaterialDescription            as MaterialDescription,
+                    cast(sharedItem.ProductType as String(20)) as ProductType,
                     cast(
                         'NursingShared' as String(20)
                     )                                         as MaterialClass,
+                    cast('' as String(20))                    as NuclearModel,
+                    cast(null as Decimal(15, 3))               as ActualMci,
+                    cast(null as Decimal(15, 3))               as MaximumMciPerVial,
+                    cast(null as Decimal(15, 3))               as CalculatedVials,
+                    cast(null as Decimal(15, 3))               as EstimatedWaste,
                     sharedItem.Quantity                       as ConsumptionQuantity,
                     sharedItem.BUOM                           as ConsumptionUnit,
                     cast(
                         '' as String(60)
                     )                                         as Batch,
+                    cast('' as String(20))                    as BatchSource,
+                    cast('' as String(1000))                  as BatchDetails,
+                    cast('' as String(1000))                  as BatchExpiryDetails,
+                    sharedItem.BatchAllocationsJson           as BatchAllocationsJson,
+                    cast('NursingShared' as String(20))       as PostingScenario,
+                    cast(null as String(20))                  as PostingCategory,
                     cast(
-                        sharedItem.Parent.Status as String(20)
+                        sharedItem.Status as String(20)
                     )                                         as Status,
                     cast(
                         coalesce(
                             sharedItem.Message, sharedItem.Parent.ErrorMessage
                         ) as String(500)
                     )                                         as ErrorMessage,
-                    sharedItem.Parent.SAPMaterialDocument     as SAPMaterialDocument,
-                    sharedItem.Parent.SAPMaterialDocumentYear as SAPMaterialDocumentYear,
+                    coalesce(
+                        sharedItem.SAPMaterialDocument,
+                        sharedItem.Parent.SAPMaterialDocument
+                    )                                         as SAPMaterialDocument,
+                    coalesce(
+                        sharedItem.SAPMaterialDocumentYear,
+                        sharedItem.Parent.SAPMaterialDocumentYear
+                    )                                         as SAPMaterialDocumentYear,
                     sharedItem.SAPMaterialDocumentItem        as SAPMaterialDocumentItem,
+                    cast(null as Date)                        as SAPPostingDate,
+                    cast(null as UUID)                        as DailyCloseId,
                     sharedItem.Parent.CostCenter              as CostCenter,
+                    sharedItem.Parent.ProfitCenter             as ProfitCenter,
                     sharedItem.Parent.Plant                   as Plant,
-                    sharedItem.Parent.StorageLocation         as StorageLocation
+                    sharedItem.Parent.StorageLocation         as StorageLocation,
+                    sharedItem.Parent.modifiedAt              as UpdatedAt,
+                    sharedItem.Parent.modifiedBy              as UpdatedBy
             };
 
     type SapMaterialDocumentItem {
@@ -149,6 +201,11 @@ extend service MaterialConsumptionService {
         CostCenter                 : String(20);
         ProfitCenter               : String(20);
         GoodsMovementIsCancelled   : Boolean;
+        ReversalDocument           : String(10);
+        ReversalDocumentYear       : String(4);
+        ReversalDocumentItem       : String(6);
+        ReversalPostingDate        : Date;
+        ReversalCreatedByUser      : String(20);
     }
 
     type SapHospitalModalityOption {
@@ -162,6 +219,9 @@ extend service MaterialConsumptionService {
                                           material: String,
                                           movementType: String) returns many SapMaterialDocumentItem;
 
+    function readSapMaterialDocumentItemsByReferences(documentReferences: LargeString)
+                                          returns many SapMaterialDocumentItem;
+
     function readSapSharedNursingItems(postingDate: Date)       returns many SapMaterialDocumentItem;
 
     function readSapHospitalModalityOptions()                   returns many SapHospitalModalityOption;
@@ -169,6 +229,15 @@ extend service MaterialConsumptionService {
 
     @readonly
     entity SAPDocumentResults        as projection on db.PostingLogs;
+
+    @readonly
+    entity CaseItemCancellationReport as projection on db.CaseItemCancellations;
+
+    @readonly
+    entity SharedItemCancellationReport as projection on db.SharedItemCancellations;
+
+    @readonly
+    entity DocumentCancellationReport as projection on db.DocumentCancellations;
 
 
     @readonly

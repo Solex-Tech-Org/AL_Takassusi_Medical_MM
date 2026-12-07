@@ -82,6 +82,17 @@ extend service MaterialConsumptionService {
         SAPMaterialDocumentItem : String;
     }
 
+    type CaseItemCancellationResult {
+        ID                      : UUID;
+        CaseId                  : String;
+        Status                  : String;
+        Message                 : String;
+        SAPMaterialDocument     : String;
+        SAPMaterialDocumentYear : String;
+        SAPMaterialDocumentItem : String;
+        CancellationSucceeded   : Boolean;
+    }
+
     type CaseImportResult {
         ID             : UUID;
         SessionNo      : String;
@@ -97,6 +108,7 @@ extend service MaterialConsumptionService {
     action importCaseConsumption(dateFrom: Date, dateTo: Date, rows: many RisRow) returns CaseImportResult;
     action calculateNuclear(ids: many UUID)                                       returns many RowResult;
     action postSelected(ids: many UUID)                                           returns many RowResult;
+    action cancelCaseItems(ids: many UUID, reason: String(255))                   returns many CaseItemCancellationResult;
     action refreshSapDocumentItems()                                              returns many RowResult;
     action reversePrimary(ID: UUID, reason: String, repost: Boolean)              returns RowResult;
 }

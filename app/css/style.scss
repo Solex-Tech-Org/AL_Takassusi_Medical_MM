@@ -84,6 +84,11 @@ $text-muted: #dbeafe;
 $bg-page: #f3f4f6;
 $bg-card: #ffffff;
 $border-color: #d1d5db;
+$inp-border: #a5b2c2;
+$inp-border-hover: #94b4d8;
+$inp-bg: #ffffff;
+$inp-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+$inp-ring: 0 0 0 3px rgba($primary, .14);
 
 $footer-h: 2.25rem;
 $header-h: 3.5rem;
@@ -751,14 +756,14 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
         }
     }
 
-    .aamlFilterField {
+    .aamlFilterField.aamlFilterField {
         .sapMLabel {
-            font-size: .68rem;
+            font-size: .7rem;
             font-weight: 700;
-            letter-spacing: .02em;
+            letter-spacing: .04em;
             text-transform: uppercase;
-            color: #6b7280;
-            margin-bottom: .3rem;
+            color: #334155;
+            margin-bottom: .35rem;
             max-width: none;
             overflow: visible;
             text-overflow: clip;
@@ -774,11 +779,10 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
         .sapMInputBaseContentWrapper {
             height: $field-h !important;
             box-sizing: border-box !important;
-            background: $bg-card !important;
-            border: 1px solid #d0d5dd !important;
+            background: $inp-bg !important;
+            border: 1.2px solid $inp-border !important;
             border-radius: $ctl-radius !important;
-            // الخط السفلي تحت الخانة
-            box-shadow: inset 0 -2px 0 #94a3b8 !important;
+            box-shadow: $inp-shadow !important;
             outline: none !important;
             @include transition(border-color, box-shadow);
 
@@ -788,16 +792,16 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
             }
 
             &:hover {
-                border-color: $primary-light !important;
-                box-shadow: inset 0 -2px 0 $primary-light !important;
+                border-color: $inp-border-hover !important;
+                box-shadow: $inp-shadow !important;
             }
 
-            // focus: حدود زرقا واحدة + خط سفلي أزرق + هالة خفيفة (بدل الإطار المزدوج)
+            // Focus: حد واحد وهالة هادئة من غير خط سفلي مزدوج.
             &.sapMFocus,
             &:focus-within {
-                background: $bg-card !important;
+                background: $inp-bg !important;
                 border-color: $primary !important;
-                box-shadow: inset 0 -2px 0 $primary, 0 0 0 3px rgba($primary, .12) !important;
+                box-shadow: $inp-ring !important;
                 outline: none !important;
             }
         }
@@ -820,9 +824,10 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
         .sapMInputBaseInner {
             height: 100% !important;
             box-sizing: border-box !important;
-            padding-inline: .75rem !important;
+            padding-inline: .8rem !important;
             font-size: .85rem !important;
-            color: #1f2937;
+            font-weight: 500 !important;
+            color: #111827 !important;
 
             &::placeholder {
                 font-style: normal;
@@ -1351,17 +1356,17 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
     }
 
     // ---- Select (Hospital / Modality) بنفس شكل الخانات ----
-    .aamlFilterField .sapMSlt {
+    .aamlFilterField.aamlFilterField .sapMSlt {
         box-sizing: border-box;
         width: 100% !important;
         max-width: none !important;
         height: $field-h !important;
         min-height: $field-h !important;
         margin: 0 !important;
-        background: $bg-card !important;
-        border: 1px solid #d0d5dd !important;
+        background: $inp-bg !important;
+        border: 1.2px solid $inp-border !important;
         border-radius: $ctl-radius !important;
-        box-shadow: inset 0 -2px 0 #94a3b8 !important;
+        box-shadow: $inp-shadow !important;
         outline: none !important;
         cursor: pointer;
         @include transition(border-color, box-shadow);
@@ -1372,33 +1377,57 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
         }
 
         &:hover {
-            border-color: $primary-light !important;
-            box-shadow: inset 0 -2px 0 $primary-light !important;
+            border-color: $inp-border-hover !important;
+            box-shadow: $inp-shadow !important;
         }
 
         &.sapMSltFocused,
+        &.sapMSltPressed,
+        &.sapMSltOpen,
         &:focus,
         &:focus-within {
             border-color: $primary !important;
-            box-shadow: inset 0 -2px 0 $primary, 0 0 0 3px rgba($primary, .12) !important;
+            box-shadow: $inp-ring !important;
             outline: none !important;
         }
 
         .sapMSltLabel {
-            padding-inline: .75rem !important;
+            padding-inline: .8rem !important;
             font-size: .85rem !important;
-            color: #1f2937;
+            font-weight: 500 !important;
+            color: #111827 !important;
             line-height: calc(#{$field-h} - 2px) !important;
         }
 
         .sapMSltArrow {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 2rem !important;
             height: 100% !important;
-            color: $primary;
+            border: 0 !important;
+            border-inline-start: 1px solid #e5eaf1 !important;
+            background: transparent !important;
+            color: $primary !important;
+            box-shadow: none !important;
+            outline: none !important;
+            @include transition(background-color, border-color);
+        }
+
+        &:hover .sapMSltArrow {
+            background: rgba($primary, .06) !important;
+        }
+
+        &.sapMSltFocused .sapMSltArrow,
+        &.sapMSltPressed .sapMSltArrow,
+        &.sapMSltOpen .sapMSltArrow {
+            background: rgba($primary, .08) !important;
+            border-inline-start-color: rgba($primary, .25) !important;
         }
     }
 
     // ---- SearchField بنفس شكل الخانات ----
-    .aamlFilterField .sapMSF {
+    .aamlFilterField.aamlFilterField .sapMSF {
         box-sizing: border-box !important;
         width: 100% !important;
         height: $field-h !important;
@@ -1413,10 +1442,10 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
             box-sizing: border-box;
             margin: 0 !important;
             height: $field-h !important;
-            background: $bg-card !important;
-            border: 1px solid #d0d5dd !important;
+            background: $inp-bg !important;
+            border: 1.2px solid $inp-border !important; 
             border-radius: $ctl-radius !important;
-            box-shadow: inset 0 -2px 0 #94a3b8 !important;
+            box-shadow: $inp-shadow !important;
             outline: none !important;
             @include transition(border-color, box-shadow);
 
@@ -1426,19 +1455,20 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
             }
 
             &:hover {
-                border-color: $primary-light !important;
-                box-shadow: inset 0 -2px 0 $primary-light !important;
+                border-color: $inp-border-hover !important;
+                box-shadow: $inp-shadow !important;
             }
 
             &:focus-within {
                 border-color: $primary !important;
-                box-shadow: inset 0 -2px 0 $primary, 0 0 0 3px rgba($primary, .12) !important;
+                box-shadow: $inp-ring !important;
             }
         }
 
         .sapMSFI {
             font-size: .85rem !important;
-            color: #1f2937;
+            font-weight: 500 !important;
+            color: #111827 !important;
             outline: none !important;
             box-shadow: none !important;
         }
@@ -1900,37 +1930,89 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
     }
 
     // أيقونة التقويم جوه الـ DatePicker بنفس لون الأيقونات
-    .aamlFilterField .sapMInputBaseIconContainer .sapUiIcon {
-        color: $primary !important;
+    .aamlFilterField.aamlFilterField .sapMInputBaseIconContainer {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        box-sizing: border-box !important;
+        height: 100% !important;
+        min-width: 0 !important;
+        margin-inline-end: .3rem !important;
+        padding: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        outline: none !important;
+        cursor: pointer;
+
+        .sapUiIcon,
+        .sapMInputBaseIcon {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 1.6rem !important;
+            height: 1.6rem !important;
+            min-width: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            line-height: 1 !important;
+            font-size: 1rem !important;
+            color: $primary !important;
+            border: 0 !important;
+            border-radius: 50% !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            outline: none !important;
+            transition: background-color $dur-fast $ease, transform $dur-fast $ease, color $dur-fast $ease !important;
+        }
+
+        &:hover .sapUiIcon,
+        &:hover .sapMInputBaseIcon {
+            background: rgba($primary, .08) !important;
+            color: $primary-dark !important;
+        }
+
+        &:active .sapUiIcon,
+        &:active .sapMInputBaseIcon {
+            background: rgba($primary, .16) !important;
+            transform: scale(.94);
+        }
+
+        &:focus,
+        &:focus-visible,
+        .sapUiIcon:focus,
+        .sapUiIcon:focus-visible {
+            outline: none !important;
+            box-shadow: none !important;
+            border: 0 !important;
+        }
+
+        &::before,
+        &::after,
+        .sapUiIcon::before {
+            border: 0 !important;
+            box-shadow: none !important;
+        }
+    }
+
+    .aamlFilterField .sapMInputBaseContentWrapper:hover .sapMInputBaseIconContainer,
+    .aamlFilterField .sapMInputBaseContentWrapper.sapMFocus .sapMInputBaseIconContainer,
+    .aamlFilterField .sapMInputBaseContentWrapper:focus-within .sapMInputBaseIconContainer {
+        background: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
     }
 
     // ---- حالة الخطأ (تاريخ غلط): حدود حمرا بدل الأزرق ----
     .aamlFilterField .sapMInputBaseContentWrapper.sapMInputBaseContentWrapperError {
         border-color: #dc2626 !important;
-        box-shadow: inset 0 -2px 0 #dc2626 !important;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, .06) !important;
 
         &.sapMFocus,
         &:focus-within {
             border-color: #dc2626 !important;
-            box-shadow: inset 0 -2px 0 #dc2626, 0 0 0 3px rgba(#dc2626, .14) !important;
-        }
-    }
-
-    // ---- Select (Status): السهم في مربع صغير بخط فاصل، وبيتلون عند الـ hover ----
-    .aamlFilterField .sapMSlt {
-        overflow: hidden;
-
-        .sapMSltArrow {
-            display: flex !important;
-            align-items: center;
-            justify-content: center;
-            width: 2rem !important;
-            border-inline-start: 1px solid #e5e7eb;
-            @include transition(background-color);
-        }
-
-        &:hover .sapMSltArrow {
-            background: rgba($primary, .06);
+            box-shadow: 0 0 0 3px rgba(#dc2626, .14) !important;
         }
     }
 
@@ -1971,40 +2053,71 @@ $tab-nudge-y: 0; // لو النص لسه واطي أو عالي شوية: جرّ
 
 // ---- قايمة الـ Select (الـ popup): خارج .app-page لأنها بتتحط في الـ static area ----
 .sapMSltPicker {
+    box-sizing: border-box;
+    max-width: calc(100vw - 1rem) !important;
     border: 1px solid #e5e7eb !important;
     border-radius: $ctl-radius !important;
     box-shadow: 0 8px 20px rgba(0, 0, 0, .15) !important;
     overflow: hidden;
 
     .sapMSelectList {
+        max-height: min(60vh, 24rem);
+        overflow-y: auto;
         padding: .25rem !important;
     }
 
-    .sapMSelectListItem,
-    .sapMSelectListItemBase {
-        box-sizing: border-box;
-        min-height: 2rem !important;
-        margin: .0625rem 0;
-        padding-inline: .75rem !important;
-        border: 0 !important;
-        border-radius: 6px !important;
-        font-size: .85rem !important;
-        color: #1f2937;
-        cursor: pointer;
-        outline: none !important;
-        @include transition(background-color, color);
+}
 
-        &:hover {
-            background: rgba($primary, .07) !important;
-        }
+// Select popup options: suppress UI5's heavy focus frame and use one subtle selected border.
+body .sapMSltPicker.sapMSltPicker .sapMSelectList .sapMSelectListItemBase {
+    &, &:focus, &:focus-visible, &:active, &.sapMLIBFocused, *, *:focus {
+        outline: none !important;
+        outline-offset: 0 !important;
+        box-shadow: none !important;
     }
 
-    // العنصر المختار: أزرق فاتح ثابت (حتى مع الـ hover)
-    .sapMSelectListItemBaseSelected,
-    .sapMSelectListItemBaseSelected:hover {
+    &::before, &::after,
+    &:focus::before, &:focus::after,
+    &:focus-visible::before, &:focus-visible::after {
+        content: none !important;
+        display: none !important;
+        border: 0 !important;
+        outline: none !important;
+    }
+
+    box-sizing: border-box;
+    min-height: 2rem !important;
+    margin: .0625rem 0;
+    padding-inline: .75rem !important;
+    border: 1px solid transparent !important;
+    border-radius: 6px !important;
+    font-size: .85rem !important;
+    color: #1f2937;
+    cursor: pointer;
+    @include transition(background-color, color);
+
+    &:hover {
+        background: rgba($primary, .07) !important;
+        border-color: transparent !important;
+    }
+
+    &:focus-visible,
+    &.sapMLIBFocused {
+        background: rgba($primary, .07) !important;
+        border-color: rgba($primary, .35) !important;
+    }
+
+    &.sapMSelectListItemBaseSelected,
+    &.sapMSelectListItemBaseSelected:hover,
+    &.sapMSelectListItemBaseSelected:focus,
+    &.sapMSelectListItemBaseSelected:focus-visible,
+    &.sapMSelectListItemBaseSelected.sapMLIBFocused {
         background: rgba($primary, .12) !important;
+        border: 1px solid rgba($primary, .35) !important;
         color: $primary-dark !important;
         font-weight: 600;
+        box-shadow: none !important;
+        outline: none !important;
     }
 }
 
@@ -3006,7 +3119,7 @@ html {
     .aamlFilterField .sapMInputBaseContentWrapper,
     .aamlFilterField .sapMSlt,
     .aamlFilterField .sapMSFF {
-        border-color: $line-strong !important;
+        border-color: $inp-border !important;
     }
 
     .aamlSection {
@@ -4215,10 +4328,10 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     }
 
     // إبقاء مساحة فاصلة ثابتة بين الحفظ والترحيل.
-    .aamlCardFooter.aamlFilterActions {
+    .aamlCardFooter.aamlCardFooterSplit.aamlFilterActions {
         display: flex !important;
         flex-wrap: wrap;
-        justify-content: flex-end !important;
+        justify-content: space-between !important;
         align-items: center !important;
         gap: .75rem !important;
 
@@ -4383,19 +4496,138 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     }
 }
 
-// Keep the cancellation confirmation readable instead of letting its long sentence
-// stretch the dialog across the entire screen.
-.aamlCancelConfirm.sapMMessageBox.sapMDialog {
+// Keep app dialogs compact, readable, and responsive; SAP UI5 portals these outside
+// the page root, so their styling must target the dialog classes directly.
+.aamlReasonDetailsDialog.sapMDialog,
+.aamlMaterialValueHelpDialog.sapMDialog,
+.aamlCancelConfirm.sapMDialog {
     box-sizing: border-box !important;
-    width: min(64rem, calc(100vw - 2rem)) !important;
     max-width: calc(100vw - 2rem) !important;
+    max-height: calc(100vh - 2rem) !important;
+    overflow: hidden;
+    border: 1px solid #d8e2ee;
+    border-radius: .8rem;
+    box-shadow: 0 1.25rem 3rem rgba(15, 35, 60, .22);
 
-    .sapMDialogScrollCont,
-    .sapMMessageBoxText,
-    .sapMText {
+    .sapMDialogTitleGroup {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .sapMDialogTitle {
+        color: #173b63;
+        font-weight: 700;
+    }
+
+    .sapMDialogScrollCont {
+        box-sizing: border-box;
+        max-height: calc(100vh - 10rem);
+        overflow-y: auto;
+    }
+
+    .sapMDialogFooter {
+        border-top: 1px solid #e2e8f0;
+        background: #fff;
+    }
+}
+
+// Reason text stays inside the dialog and wraps even for long unbroken text.
+.aamlReasonDetailsDialog.sapMDialog {
+    width: min(36rem, calc(100vw - 2rem)) !important;
+
+    .sapMDialogScrollCont {
+        padding: 1.25rem !important;
+    }
+
+    .aamlReasonDetailsText.sapMText {
+        display: block;
+        box-sizing: border-box;
+        width: 100% !important;
+        margin: 0;
+        padding: 1rem 1.125rem;
+        border: 1px solid #dce6f0;
+        border-radius: .55rem;
+        background: #f8fafc;
+        color: #24364b;
+        font-size: .95rem;
+        line-height: 1.65;
+        white-space: pre-wrap !important;
+        overflow-wrap: anywhere;
+    }
+}
+
+// Cancellation prompts need a readable line length and clear separation between
+// the explanation, reason label, and multi-line input.
+.aamlCancelConfirm.sapMDialog {
+    width: min(44rem, calc(100vw - 2rem)) !important;
+
+    .sapMDialogScrollCont {
+        padding: 1.25rem 1.5rem !important;
+    }
+
+    .sapMText,
+    .sapMMessageBoxText {
+        display: block !important;
+        width: 100%;
+        margin-bottom: .75rem;
         white-space: normal !important;
-        overflow-wrap: break-word;
+        overflow-wrap: anywhere;
+        line-height: 1.55;
+    }
+
+    .sapMLabel {
+        display: block;
+        margin: .75rem 0 .4rem;
+        color: #334155;
+        font-weight: 600;
+    }
+
+    .sapMTextArea,
+    .sapMTextAreaInner {
+        box-sizing: border-box;
+        width: 100% !important;
+        max-width: 100%;
+    }
+
+    .sapMTextAreaInner {
+        min-height: 6rem;
+        border-radius: .45rem;
         line-height: 1.5;
+    }
+}
+
+// The material value help keeps the wider table on desktop while respecting the
+// viewport on tablets and phones.
+.aamlMaterialValueHelpDialog.sapMDialog {
+    width: min(64rem, calc(100vw - 2rem)) !important;
+
+    .sapMDialogScrollCont {
+        max-height: calc(100vh - 9rem);
+        padding: 0 !important;
+        overflow: auto;
+    }
+}
+
+@media (max-width: 48rem) {
+    .aamlReasonDetailsDialog.sapMDialog,
+    .aamlMaterialValueHelpDialog.sapMDialog,
+    .aamlCancelConfirm.sapMDialog {
+        width: calc(100vw - 1.25rem) !important;
+        max-width: calc(100vw - 1.25rem) !important;
+        max-height: calc(100vh - 1.25rem) !important;
+
+        .sapMDialogScrollCont {
+            max-height: calc(100vh - 8rem);
+        }
+    }
+
+    .aamlReasonDetailsDialog.sapMDialog .sapMDialogScrollCont,
+    .aamlCancelConfirm.sapMDialog .sapMDialogScrollCont {
+        padding: .9rem !important;
+    }
+
+    .aamlMaterialValueHelpDialog.sapMDialog .aamlMaterialValueHelp {
+        padding: .75rem;
     }
 }
 
@@ -4410,6 +4642,11 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     overflow-wrap: break-word;
     line-height: 1.4;
     text-align: center;
+
+    // Custom appearance
+    background: $primary !important;
+    color: #ffffff !important;
+    border-radius: 8px !important;
 }
 
 .app-page .aamlTable .aamlPostingHistoryButton.sapMBtn {
@@ -4766,518 +5003,584 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     background: #fffaf2;
     box-sizing: border-box;
 }
-// ============================================================
-// 50. SAP Document History (زر السجل + الـ popover)
-//     استبدل بيه كل اللي من:  .app-page .aamlTable .aamlPostingHistoryButton.sapMBtn { ... }
-//     لحد آخر الملف (من سطر 4415 تقريبًا).
-//     بيستخدم المتغيرات الموجودة فوق: $primary / $primary-dark / $dur-fast / $ease.
-//     نفس أسماء الـ classes بتاعة الـ View، فمفيش تعديل في XML.
-// ============================================================
 
-// ---------- tokens ----------
-$ph-ink: #1d334a; // عناوين وأرقام المستندات
-$ph-muted: #5b738b; // labels وتواريخ
-$ph-line: #dbe4ec; // حدود الكروت
-$ph-line-soft: #e5edf4; // حدود داخلية
-$ph-surface: #f5f8fb; // خلفية الأقسام الداخلية
+// Material Report: center all Shared Nursing table values, including text and status controls.
+.app-page .aamlReportSharedTable.aamlReportSharedTable.aamlReportSharedTable.aamlReportSharedTable.aamlReportSharedTable.aamlReportSharedTable.aamlReportSharedTable.aamlReportSharedTable {
+    thead>tr>th,
+    tbody>tr>td {
+        text-align: center !important;
+        vertical-align: middle !important;
+    }
 
-// ألوان الحالة: الخلفية فاتحة والنص أغمق عشان الـ contrast يفضل مقروء (AA)
-$ph-ok: #30914c;
-$ph-ok-bg: #eaf6ed;
-$ph-ok-ink: #1e7a3a;
-$ph-warn: #d38b00;
-$ph-warn-bg: #fff3dc;
-$ph-warn-ink: #8a5300;
-$ph-err: #d04343;
-$ph-err-bg: #fdecec;
-$ph-err-ink: #b42323;
+    .sapMColumnHeaderContent,
+    thead .sapMText,
+    tbody>tr>td .sapMText,
+    .sapMObjStatus,
+    .sapMObjStatusText {
+        text-align: center !important;
+    }
+}
 
-$ph-radius: .75rem;
+// Material Report reversals: keep columns readable, centered and horizontally scrollable.
+.app-page .aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable.aamlReportReversalTable {
+    table,
+    .sapMListTbl {
+        box-sizing: border-box !important;
+        table-layout: fixed !important;
+        width: max-content !important;
+        min-width: 125rem !important;
+        max-width: none !important;
+    }
 
-// ============================================================
-// 1) زر السجل داخل الجدول
-//    - أيقونة بس: دايرة 1.75rem بالظبط
-//    - "2 cycles": pill بنفس لون التطبيق
-// ============================================================
-.app-page .aamlTable .aamlPostingHistoryButton.sapMBtn {
-    width: auto;
-    max-width: 100%;
-    min-width: 0;
-    overflow: visible;
+    thead>tr>th,
+    tbody>tr>td {
+        box-sizing: border-box !important;
+        text-align: center !important;
+        vertical-align: middle !important;
+        padding: .5rem .4rem !important;
+    }
+
+    .sapMColumnHeaderContent,
+    thead .sapMText,
+    tbody>tr>td .sapMText,
+    .sapMObjStatus,
+    .sapMObjStatusText {
+        text-align: center !important;
+    }
+
+    thead .sapMText,
+    tbody>tr>td .sapMText {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        word-break: normal !important;
+        overflow-wrap: normal !important;
+    }
+
+    thead .sapMText,
+    tbody>tr>td:nth-child(-n+7) .sapMText,
+    tbody>tr>td:nth-child(9),
+    tbody>tr>td:nth-child(9) .sapMText,
+    tbody>tr>td:nth-child(10),
+    tbody>tr>td:nth-child(10) .sapMText {
+        white-space: nowrap !important;
+    }
+
+    tbody>tr>td:nth-child(8) .sapMText,
+    tbody>tr>td:nth-child(12) .sapMText {
+        white-space: normal !important;
+        overflow-wrap: break-word !important;
+    }
+
+    .aamlStatus.aamlStatus.aamlStatus.aamlStatus.aamlStatus.sapMObjStatus {
+        box-sizing: border-box !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: auto !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        height: auto !important;
+        min-height: 1.5rem !important;
+        max-height: none !important;
+        padding: .25rem .5rem !important;
+        line-height: 1.2 !important;
+        white-space: normal !important;
+        overflow: hidden !important;
+    }
+
+    .aamlStatus.aamlStatus.aamlStatus.aamlStatus.aamlStatus.sapMObjStatus::after {
+        display: none !important;
+        content: none !important;
+    }
+
+    .aamlStatus.aamlStatus.aamlStatus.aamlStatus.aamlStatus.sapMObjStatus .sapMObjStatusWrapper {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        white-space: normal !important;
+        overflow: hidden !important;
+    }
+
+    .aamlStatus.aamlStatus.aamlStatus.aamlStatus.aamlStatus.sapMObjStatus .sapMObjStatusText,
+    .aamlStatus.aamlStatus.aamlStatus.aamlStatus.aamlStatus.sapMObjStatus .sapMObjStatusTitle {
+        display: block !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        line-height: 1.2 !important;
+        white-space: normal !important;
+        word-break: normal !important;
+        overflow-wrap: normal !important;
+        text-align: center !important;
+        overflow: hidden !important;
+    }
+}
+
+// Material Report waiting/error source picker and source-specific tables.
+.app-page .aamlErrorSourceSelector.sapMFlexBox {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: .65rem;
+    width: max-content;
+    max-width: calc(100% - .75rem);
+    margin-inline-start: .75rem;
+    padding: .65rem .55rem .65rem .8rem;
+    border: 1px solid #d7e2ef;
+    border-radius: .8rem;
+    background: #f5f8fc;
     box-sizing: border-box;
-    text-align: center;
+}
+
+.app-page .aamlErrorSourceSelector.sapMFlexBox > .sapMFlexItem {
+    display: flex !important;
+    align-items: center !important;
+    flex: 0 1 11rem;
+    min-width: 10rem;
+    max-width: 100%;
+    margin: 0 !important;
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    height: 2.75rem !important;
+    min-width: 10rem !important;
+    min-height: 2.75rem !important;
+    max-height: 2.75rem !important;
+    max-width: 100%;
+    margin: 0 !important;
     cursor: pointer;
     touch-action: manipulation;
+}
 
-    .sapMBtnInner {
-        width: auto;
-        min-width: 0;
-        justify-content: center;
-        min-height: 1.75rem;
-        padding-inline: .625rem;
-        border: 1px solid rgba($primary, .22);
-        border-radius: 999px;
-        background: rgba($primary, .06);
-        overflow: hidden;
-        transform: translateY(0);
-        transition: background-color $dur-fast $ease, border-color $dur-fast $ease,
-            box-shadow $dur-fast $ease, transform $dur-fast $ease;
+.app-page .aamlErrorSourceSelector .sapMBtn .sapMBtnInner {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: 100% !important;
+    margin: 0 !important;
+    padding-inline: .9rem !important;
+    padding-block: 0 !important;
+    border: 1px solid #c8d5e3 !important;
+    border-radius: .65rem !important;
+    background: #fff !important;
+    color: $primary !important;
+    box-shadow: 0 1px 2px rgba(#183b5b, .1) !important;
+    font-weight: 650 !important;
+    line-height: 1.2 !important;
+    transform: translateY(0);
+    transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease !important;
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn .sapMBtnContent {
+    color: inherit !important;
+    font-weight: 650 !important;
+    white-space: nowrap !important;
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn.sapMBtnEmphasized .sapMBtnInner,
+.app-page .aamlErrorSourceSelector .sapMBtn .sapMBtnInner.sapMBtnEmphasized {
+    border-color: $primary !important;
+    background: $primary !important;
+    color: $text-on-bar !important;
+    box-shadow: 0 2px 6px rgba($primary, .22) !important;
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn:not(.sapMBtnDisabled):hover .sapMBtnInner {
+    border-color: $primary !important;
+    background: #eaf3fb !important;
+    color: $primary-dark !important;
+    box-shadow: 0 4px 9px rgba($primary, .18) !important;
+    transform: translateY(-1px);
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn.sapMBtnEmphasized:not(.sapMBtnDisabled):hover .sapMBtnInner,
+.app-page .aamlErrorSourceSelector .sapMBtn:not(.sapMBtnDisabled):hover .sapMBtnInner.sapMBtnEmphasized {
+    border-color: $primary-light !important;
+    background: $primary-light !important;
+    color: $text-on-bar !important;
+    box-shadow: 0 4px 10px rgba($primary, .28) !important;
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn:not(.sapMBtnDisabled):active .sapMBtnInner {
+    border-color: $primary-dark !important;
+    background: $primary-dark !important;
+    color: $text-on-bar !important;
+    box-shadow: inset 0 1px 2px rgba(#082f52, .25) !important;
+    transform: translateY(0) scale(.98);
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn:focus-visible .sapMBtnInner {
+    outline: 2px solid rgba($primary, .55) !important;
+    outline-offset: 2px !important;
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn:not(.sapMBtnEmphasized):focus:not(:focus-visible):not(:hover):not(:active) .sapMBtnInner:not(.sapMBtnEmphasized) {
+    border-color: #c8d5e3 !important;
+    background: #fff !important;
+    color: $primary !important;
+    box-shadow: 0 1px 2px rgba(#183b5b, .1) !important;
+    transform: translateY(0) !important;
+    outline: none !important;
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn:not(.sapMBtnEmphasized).sapMBtnActive:not(:hover):not(:active) .sapMBtnInner:not(.sapMBtnEmphasized),
+.app-page .aamlErrorSourceSelector .sapMBtn:not(.sapMBtnEmphasized):not(:hover):not(:active) .sapMBtnInner.sapMBtnActive:not(.sapMBtnEmphasized) {
+    border-color: #c8d5e3 !important;
+    background: #fff !important;
+    color: $primary !important;
+    box-shadow: 0 1px 2px rgba(#183b5b, .1) !important;
+    transform: translateY(0) !important;
+}
+
+.app-page .aamlErrorSourceSelector .sapMBtn:focus::before,
+.app-page .aamlErrorSourceSelector .sapMBtn:focus::after,
+.app-page .aamlErrorSourceSelector .sapMBtn:focus .sapMBtnInner::before,
+.app-page .aamlErrorSourceSelector .sapMBtn:focus .sapMBtnInner::after,
+.app-page .aamlErrorSourceSelector .sapMBtn:focus .sapMBtnFocusDomRef::before,
+.app-page .aamlErrorSourceSelector .sapMBtn:focus .sapMBtnFocusDomRef::after {
+    content: none !important;
+    display: none !important;
+    outline: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+
+// Export Excel: remove the doubled pointer-focus outline and keep one clear keyboard indicator.
+.app-page .aamlReportExportButton.sapMBtn {
+    &:focus {
+        outline: none !important;
     }
 
-    // أيقونة بس (من غير نص): دايرة كاملة بدل الشكل البيضاوي
-    .sapMBtnInner.sapMBtnIconOnly {
-        width: 1.75rem;
-        height: 1.75rem;
-        min-width: 1.75rem;
-        padding: 0;
-    }
-
-    .sapMBtnContent,
-    .sapMBtnIcon {
-        color: $primary;
-    }
-
-    .sapMBtnContent {
-        flex: 0 1 auto;
-        min-width: 0;
-        overflow: hidden;
-        text-align: center;
-        white-space: nowrap;
-        text-overflow: ellipsis;
-        font-size: .75rem;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-    }
-
-    &:hover {
-        .sapMBtnInner {
-            border-color: rgba($primary, .55);
-            background: rgba($primary, .12);
-            box-shadow: 0 2px 6px rgba($primary-dark, .16);
-            transform: translateY(-1px);
-        }
-
-        .sapMBtnContent,
-        .sapMBtnIcon {
-            color: $primary-dark;
-        }
-    }
-
-    &:active {
-        .sapMBtnInner {
-            border-color: $primary;
-            background: rgba($primary, .2);
-            box-shadow: inset 0 1px 2px rgba($primary-dark, .2);
-            transform: translateY(0) scale(.97);
-        }
-    }
-
-    // من غير إطار الماوس العالق بعد الضغط
-    &:focus:not(:focus-visible):not(:hover) .sapMBtnInner {
+    &:focus:not(:focus-visible) .sapMBtnInner,
+    .sapMBtnInner:focus:not(:focus-visible) {
         outline: none !important;
         box-shadow: none !important;
     }
 
-    &:focus:not(:focus-visible)::before,
-    &:focus:not(:focus-visible)::after,
-    &:focus:not(:focus-visible) .sapMBtnInner::before,
-    &:focus:not(:focus-visible) .sapMBtnInner::after,
-    &:focus:not(:focus-visible) .sapMBtnFocusDomRef::before,
-    &:focus:not(:focus-visible) .sapMBtnFocusDomRef::after {
+    &:focus-visible .sapMBtnInner,
+    .sapMBtnInner:focus-visible {
+        outline: 2px solid rgba($primary, .5) !important;
+        outline-offset: 2px !important;
+        box-shadow: none !important;
+    }
+
+    &:focus::before,
+    &:focus::after,
+    &:focus .sapMBtnInner::before,
+    &:focus .sapMBtnInner::after,
+    &:focus .sapMBtnFocusDomRef::before,
+    &:focus .sapMBtnFocusDomRef::after {
+        content: none !important;
+        display: none !important;
         outline: none !important;
         border: 0 !important;
         box-shadow: none !important;
     }
-
-    // لوحة المفاتيح: حلقة مدورة بتتماشى مع شكل الـ pill
-    &:focus-visible .sapMBtnInner {
-        outline: none !important;
-        box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba($primary, .55) !important;
-    }
 }
 
-.app-page .aamlTable .aamlPostingHistoryCell {
-    width: 100%;
-    min-width: 0;
+.app-page .aamlErrorSourcePrompt.sapMText {
+    display: block;
+    max-width: 42rem;
+    padding: .75rem 1rem;
+    border-inline-start: 3px solid #0b5cab;
+    border-radius: .4rem;
+    background: #f5f8fc;
+    color: #526174;
+    line-height: 1.45;
 }
 
-.app-page .aamlTable td:has(.aamlPostingHistoryButton) {
-    width: 10rem !important;
-    max-width: 10rem;
-    overflow: hidden;
-    text-align: center;
-    vertical-align: middle;
-}
-
-// ============================================================
-// 2) الـ popover
-//    كله تحت .aamlPostingHistoryPopover.sapMPopover (specificity أعلى من UI5)
-// ============================================================
-.aamlPostingHistoryPopover.sapMPopover {
-    min-width: min(26rem, calc(100vw - 1.5rem));
-    max-width: min(40rem, calc(100vw - 1.5rem)) !important;
-    border: 1px solid $ph-line;
-    border-radius: $ph-radius;
-    // من غير overflow:hidden عشان سهم الـ popover (sapMPopoverArr) ما يتقصش
-    box-shadow: 0 12px 32px rgba($ph-ink, .18), 0 2px 6px rgba($ph-ink, .08);
-
-    .sapMPopoverCont,
-    .sapMPopoverScroll {
-        border-radius: inherit;
+.app-page .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlWaitingSharedErrorsTable,
+.app-page .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlWaitingCaseErrorsTable {
+    thead > tr > th,
+    tbody > tr > td {
+        padding: .65rem .75rem !important;
+        text-align: center !important;
+        vertical-align: middle !important;
     }
 
-    // ---- العنوان ----
-    .sapMPopoverHeader,
-    .sapMPopoverHeader .sapMBar {
-        border-radius: $ph-radius $ph-radius 0 0;
-        background: linear-gradient(180deg, #f8fbfe 0%, #fff 100%);
+    .sapMColumnHeaderContent,
+    thead .sapMText,
+    tbody > tr > td .sapMText,
+    .aamlStatus.sapMObjStatus,
+    .sapMObjStatusText {
+        text-align: center !important;
     }
 
-    .sapMPopoverHeader {
-        border-bottom: 1px solid $ph-line-soft;
-
-        .sapMTitle {
-            color: $ph-ink;
-            font-size: 1rem !important;
-            font-weight: 700;
-            letter-spacing: .005em;
-        }
-    }
-
-    // ---- المحتوى ----
-    .aamlPostingHistoryContent {
-        width: 100%;
-        padding: .75rem;
-        box-sizing: border-box;
-        align-items: center;
-        gap: .625rem;
-    }
-
-    .aamlPostingHistoryContext,
-    .aamlPostingHistoryLegacy,
-    .aamlPostingHistoryLabel,
-    .aamlPostingHistoryDate,
-    .aamlPostingHistoryMessage {
-        width: 100%;
-        text-align: center;
-    }
-
-    // سطر "Case … · Material …": chip صغير
-    .aamlPostingHistoryContext {
-        width: auto;
-        max-width: 100%;
-        padding: .3rem .875rem;
-        border: 1px solid $ph-line-soft;
-        border-radius: 999px;
-        background: $ph-surface;
-        color: $ph-muted;
-        font-size: .8rem;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        line-height: 1.35;
-        box-sizing: border-box;
-        overflow-wrap: anywhere;
-    }
-
-    // ---- قايمة الـ cycles (scroll) ----
-    .aamlPostingHistoryCycles,
-    .aamlPostingHistoryItems {
+    thead .sapMText,
+    tbody > tr > td .sapMText:not(.aamlWrap) {
+        display: block !important;
         width: 100% !important;
-        min-width: 100%;
-        max-width: 100%;
+        max-width: 100% !important;
+        white-space: nowrap !important;
     }
 
-    .aamlPostingHistoryCycles {
-        max-height: min(55vh, 32rem);
-        overflow-x: hidden !important;
-        overflow-y: auto !important;
-        overscroll-behavior: contain;
-        scrollbar-gutter: stable;
-        // مسافة صغيرة عشان ظل الكارت ما يتقصش من الأطراف
-        padding-block: .125rem;
-        padding-inline: .125rem .375rem;
-
-        // ظل ناعم فوق/تحت بيظهر بس لما في محتوى مخفي (بدل ما الكارت يتقص فجأة)
-        background-color: #fff;
-        background-image:
-            linear-gradient(#fff 30%, rgba(#fff, 0)),
-            linear-gradient(rgba(#fff, 0), #fff 70%),
-            radial-gradient(farthest-side at 50% 0, rgba($ph-ink, .16), rgba($ph-ink, 0)),
-            radial-gradient(farthest-side at 50% 100%, rgba($ph-ink, .16), rgba($ph-ink, 0));
-        background-position: 0 0, 0 100%, 0 0, 0 100%;
-        background-size: 100% 1.5rem, 100% 1.5rem, 100% .5rem, 100% .5rem;
-        background-repeat: no-repeat;
-        background-attachment: local, local, scroll, scroll;
-    }
-
-    // الـ scrollbar: بلا أسهم.
-    // مهم: كروم 121+ بيتجاهل ::-webkit-scrollbar لو scrollbar-width/color متحطين،
-    // وده كان سبب ظهور أسهم ▲▼ القديمة. فالـ standard props بتتطبق بس لو الـ webkit مش مدعوم.
-    @supports selector(::-webkit-scrollbar) {
-        .aamlPostingHistoryCycles::-webkit-scrollbar {
-            width: .5rem;
-        }
-
-        .aamlPostingHistoryCycles::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        .aamlPostingHistoryCycles::-webkit-scrollbar-thumb {
-            border: 2px solid transparent;
-            border-radius: 999px;
-            background-color: #c3d1de;
-            background-clip: padding-box;
-        }
-
-        .aamlPostingHistoryCycles::-webkit-scrollbar-thumb:hover {
-            background-color: #8fa7bd;
-        }
-
-        .aamlPostingHistoryCycles::-webkit-scrollbar-button {
-            display: none;
-            width: 0;
-            height: 0;
-        }
-    }
-
-    @supports not selector(::-webkit-scrollbar) {
-        .aamlPostingHistoryCycles {
-            scrollbar-width: thin;
-            scrollbar-color: #c3d1de transparent;
-        }
-    }
-
-    // عناصر الـ List نفسها شفافة، والكارت هو اللي بيتشاف
-    .aamlPostingHistoryCycles .sapMListUl,
-    .aamlPostingHistoryCycleItem,
-    .aamlPostingHistoryCycleItem.sapMLIB,
-    .aamlPostingHistoryCycleItem .sapMCLI,
-    .aamlPostingHistoryCycleItem .sapMLIBContent,
-    .aamlPostingHistoryItems .sapMListUl {
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-    }
-
-    .aamlPostingHistoryCycleItem.sapMLIB {
-        padding: 0 0 .625rem;
-        border: 0 !important;
-        background: transparent !important;
-
-        &:last-child {
-            padding-bottom: 0;
-        }
-    }
-
-    // ---- كارت الـ cycle ----
-    // --ph-accent: لون الحالة (خط فوق + تظليل الهيدر)، الافتراضي أزرق التطبيق
-    .aamlPostingHistoryCycle {
-        --ph-accent: #{$primary};
-
-        width: 100%;
-        padding: .875rem;
-        border: 1px solid $ph-line;
-        border-top: 3px solid var(--ph-accent);
-        border-radius: $ph-radius;
-        background: #fff;
-        box-shadow: 0 1px 3px rgba($ph-ink, .06);
-        box-sizing: border-box;
-        overflow: hidden; // عشان تظليل الهيدر ياخد نفس تدوير الكارت
-        text-align: center;
-        transition: border-color $dur-fast $ease, box-shadow $dur-fast $ease;
-
-        &:has(.sapMObjStatusSuccess) {
-            --ph-accent: #{$ph-ok};
-        }
-
-        &:has(.sapMObjStatusWarning) {
-            --ph-accent: #{$ph-warn};
-        }
-
-        &:has(.sapMObjStatusError) {
-            --ph-accent: #{$ph-err};
-        }
-    }
-
-    // الكارت مش قابل للضغط، فالـ hover بيغيّر لون الحد بس (من غير ظل بيوحي إنه clickable)
-    .aamlPostingHistoryCycles .sapMLIB:hover .aamlPostingHistoryCycle {
-        border-color: $ph-line;
-        border-top-color: var(--ph-accent);
-        box-shadow: 0 1px 3px rgba($ph-ink, .06);
-    }
-
-    // الـ focus: من غير إطار للماوس، حلقة واضحة للكيبورد
-    .aamlPostingHistoryCycleItem.sapMLIB:focus:not(:focus-visible) {
-
-        .aamlPostingHistoryCycle {
-            outline: none !important;
-        }
-
-        &::before,
-        &::after,
-        .sapMCLI::before,
-        .sapMCLI::after,
-        .sapMLIBContent::before,
-        .sapMLIBContent::after {
-            outline: none !important;
-            border: 0 !important;
-            box-shadow: none !important;
-        }
-    }
-
-    .aamlPostingHistoryCycleItem.sapMLIB:focus-visible .aamlPostingHistoryCycle {
-        outline: none !important;
-        box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba($primary, .55) !important;
-    }
-
-    // ---- هيدر الكارت: "Posting cycle v2" + chip الحالة ----
-    // الهيدر full-bleed بتظليل خفيف من لون الحالة
-    .aamlPostingHistoryCycleHeader {
-        width: auto;
-        margin: -.875rem -.875rem 0;
-        padding: .75rem .875rem;
-        gap: .5rem;
-        border-bottom: 1px solid $ph-line-soft;
-        background: #fafcfe; // fallback
-        background: color-mix(in srgb, var(--ph-accent) 7%, #fff);
-        text-align: center;
-
-        .sapMTitle {
-            max-width: 100%;
-            color: $ph-ink;
-            font-size: 1rem !important;
-            font-weight: 700;
-            line-height: 1.3;
-            text-align: center;
-        }
-
-        // chip الحالة: نقطة ملونة + نص بلون أغمق من الخلفية
-        .sapMObjStatus {
-            display: inline-flex;
-            align-items: center;
-            gap: .35rem;
-            padding: .2rem .6rem;
-            border-radius: 999px;
-            background: #f0f5f9;
-            color: $ph-muted;
-            font-size: .78rem;
-            font-weight: 700;
-            line-height: 1.25;
-
-            &::before {
-                content: "";
-                flex: 0 0 auto;
-                width: .4rem;
-                height: .4rem;
-                border-radius: 50%;
-                background: currentColor;
-            }
-
-            .sapMObjStatusText,
-            .sapMObjStatusTitle {
-                color: inherit !important;
-            }
-        }
-
-        .sapMObjStatusSuccess {
-            background: $ph-ok-bg;
-            color: $ph-ok-ink;
-        }
-
-        .sapMObjStatusWarning {
-            background: $ph-warn-bg;
-            color: $ph-warn-ink;
-        }
-
-        .sapMObjStatusError {
-            background: $ph-err-bg;
-            color: $ph-err-ink;
-        }
-
-        .sapMObjStatusInformation {
-            background: #eaf3fb;
-            color: $primary-dark;
-        }
-    }
-
-    // ---- أقسام الكارت (Original posting / Reversal) ----
-    .aamlPostingHistorySection {
-        gap: .125rem;
-        margin-top: .625rem;
-        padding: .75rem;
-        border: 1px solid $ph-line-soft;
-        border-radius: .625rem;
-        background: $ph-surface;
-        box-sizing: border-box;
-    }
-
-    // label صغير بحروف كبيرة ومتباعدة: بيفصل بين "نوع المستند" و"رقمه"
-    .aamlPostingHistoryLabel {
-        color: $ph-muted;
-        font-size: .7rem;
-        font-weight: 700;
-        letter-spacing: .06em;
-        text-transform: uppercase;
-    }
-
-    .aamlPostingHistoryReversal {
-        border-color: #f0dfc2;
-        background: #fffaf2;
-
-        .aamlPostingHistoryLabel {
-            color: $ph-warn-ink;
-        }
-    }
-
-    // رقم المستند: الأهم في الكارت (أرقام بعرض ثابت عشان تتقارن بسهولة)
-    .aamlPostingHistoryReference {
-        overflow-wrap: anywhere;
-        color: $ph-ink;
-        font-family: "72Mono", Consolas, monospace;
-        font-size: .95rem;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-        letter-spacing: .01em;
-        line-height: 1.4;
-        text-align: center;
-    }
-
-    .aamlPostingHistoryDate,
-    .aamlPostingHistoryMessage {
-        color: $ph-muted;
-        font-size: .8rem;
+    tbody > tr > td .sapMText.aamlWrap {
+        display: block !important;
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere !important;
         line-height: 1.4;
     }
 
-    .aamlPostingHistoryLegacy {
-        margin-top: .625rem;
-        padding: .625rem .75rem;
-        border-radius: .5rem;
-        background: $ph-surface;
-        color: $ph-muted;
-        font-size: .8rem;
-        line-height: 1.45;
-    }
-
-    .aamlPostingHistoryItems .sapMCLI {
-        padding: .25rem 0;
-    }
-
-    .aamlPostingHistoryItem {
-        gap: .25rem;
-        padding: .625rem .75rem;
-        border: 1px solid #f0dfc2;
-        border-radius: .5rem;
-        background: #fffaf2;
-        box-sizing: border-box;
+    .aamlStatus.sapMObjStatus {
+        display: inline-flex !important;
+        justify-content: center !important;
+        margin-inline: auto !important;
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
 
-    .app-page .aamlTable .aamlPostingHistoryButton.sapMBtn .sapMBtnInner,
-    .aamlPostingHistoryPopover .aamlPostingHistoryCycle {
-        transition: none !important;
-        transform: none !important;
+.app-page .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlWaitingSharedErrorsTable table,
+.app-page .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlWaitingSharedErrorsTable .sapMListTbl {
+    box-sizing: border-box !important;
+    table-layout: fixed !important;
+    width: max-content !important;
+    min-width: 180rem !important;
+    max-width: none !important;
+}
+
+.app-page .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlWaitingCaseErrorsTable table,
+.app-page .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlWaitingCaseErrorsTable .sapMListTbl {
+    box-sizing: border-box !important;
+    table-layout: fixed !important;
+    width: max-content !important;
+    min-width: 195rem !important;
+    max-width: none !important;
+}
+
+// Give the Message column a little more room so long errors wrap onto fewer lines.
+.app-page .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlWaitingSharedErrorsTable {
+    col:nth-child(17),
+    thead > tr > th:nth-child(17),
+    tbody > tr > td:nth-child(17) {
+        width: 20rem !important;
+        min-width: 20rem !important;
     }
 }
+
+.app-page .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlWaitingCaseErrorsTable {
+    col:nth-child(18),
+    thead > tr > th:nth-child(18),
+    tbody > tr > td:nth-child(18) {
+        width: 20rem !important;
+        min-width: 20rem !important;
+    }
+}
+
+// Material Consumption Report: align every tab's table to the Shared Nursing look.
+// The IconTabBar is unique to this page, so this stays scoped to report tables.
+.app-page:has(.aamlTabs) .aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable.aamlTable {
+    thead > tr > th,
+    tbody > tr > td {
+        box-sizing: border-box !important;
+        padding: .5rem .625rem !important;
+        text-align: center !important;
+        vertical-align: middle !important;
+    }
+
+    .sapMColumnHeaderContent,
+    thead .sapMText,
+    tbody > tr > td .sapMText,
+    tbody > tr > td .sapMObjectIdentifier,
+    tbody > tr > td .sapMObjStatusText {
+        text-align: center !important;
+    }
+
+    thead .sapMText,
+    tbody > tr > td .sapMText:not(.aamlWrap),
+    tbody > tr > td .sapMObjectIdentifier {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    tbody > tr > td .sapMText.aamlWrap {
+        display: block !important;
+        width: 100% !important;
+        min-width: 14rem !important;
+        max-width: 100% !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere !important;
+        line-height: 1.4;
+    }
+
+    tbody > tr > td .aamlStatus.sapMObjStatus {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        margin-inline: auto !important;
+    }
+}
+
+// Add a small amount of width to Message in the other Material Report tabs too.
+.app-page:has(.aamlTabs) .aamlReportReversalTable {
+    col:nth-child(13),
+    thead > tr > th:nth-child(13),
+    tbody > tr > td:nth-child(13) {
+        width: 22rem !important;
+        min-width: 22rem !important;
+    }
+}
+
+.app-page:has(.aamlTabs) .aamlReportSharedTable {
+    col:nth-child(16),
+    thead > tr > th:nth-child(16),
+    tbody > tr > td:nth-child(16) {
+        width: 24rem !important;
+        min-width: 24rem !important;
+    }
+}
+
+// UI5 adds a leading highlight cell, so these selectors include that extra index.
+.app-page:has(.aamlTabs) .aamlTable:has(tbody > tr > td:nth-child(34) .aamlWrap) {
+    col:nth-child(34),
+    thead > tr > th:nth-child(34),
+    tbody > tr > td:nth-child(34) {
+        width: 24rem !important;
+        min-width: 24rem !important;
+    }
+}
+
+.app-page:has(.aamlTabs) .aamlTable:has(tbody > tr > td:nth-child(20) .aamlWrap) {
+    col:nth-child(20),
+    thead > tr > th:nth-child(20),
+    tbody > tr > td:nth-child(20) {
+        width: 18rem !important;
+        min-width: 18rem !important;
+    }
+}
+
+// Faster source switching and clearer actions in the Material Report.
+.app-page .aamlConsumptionSourceSelector.sapMFlexBox {
+    margin-block-start: .55rem !important;
+}
+
+.app-page .aamlReasonDetailsButton.sapMBtn {
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.app-page .aamlReasonDetailsButton.sapMBtn .sapMBtnInner {
+    border: 1px solid #d4e0ed !important;
+    border-radius: .55rem !important;
+    background: #f5f8fc !important;
+    color: $primary !important;
+    transition: background-color .1s ease, border-color .1s ease, color .1s ease !important;
+}
+
+.app-page .aamlReasonDetailsButton .sapMBtnContent,
+.app-page .aamlReasonDetailsButton .sapMBtnIcon {
+    color: inherit !important;
+}
+
+.app-page .aamlReasonDetailsButton.sapMBtn:not(.sapMBtnDisabled):hover .sapMBtnInner {
+    border-color: #b6cbe0 !important;
+    background: #eaf3fb !important;
+    color: $primary-dark !important;
+    box-shadow: 0 2px 5px rgba($primary, .14) !important;
+}
+
+.app-page .aamlReasonDetailsButton.sapMBtn:not(.sapMBtnDisabled):active .sapMBtnInner {
+    border-color: #b6cbe0 !important;
+    background: #e2edf7 !important;
+    color: $primary-dark !important;
+    box-shadow: inset 0 1px 2px rgba(#183b5b, .12) !important;
+}
+
+.app-page .aamlReasonDetailsButton.sapMBtn:focus .sapMBtnInner,
+.app-page .aamlReasonDetailsButton.sapMBtn:focus-visible .sapMBtnInner {
+    outline: none !important;
+    border-color: #d4e0ed !important;
+    box-shadow: none !important;
+}
+
+.app-page .aamlReasonDetailsButton.sapMBtn:focus-visible .sapMBtnInner {
+    outline: 2px solid rgba(#64748b, .45) !important;
+    outline-offset: 2px !important;
+}
+
+.app-page .aamlReasonDetailsButton.sapMBtn:focus::before,
+.app-page .aamlReasonDetailsButton.sapMBtn:focus::after,
+.app-page .aamlReasonDetailsButton.sapMBtn:focus .sapMBtnInner::before,
+.app-page .aamlReasonDetailsButton.sapMBtn:focus .sapMBtnInner::after,
+.app-page .aamlReasonDetailsButton.sapMBtn:focus .sapMBtnFocusDomRef::before,
+.app-page .aamlReasonDetailsButton.sapMBtn:focus .sapMBtnFocusDomRef::after {
+    content: none !important;
+    display: none !important;
+    outline: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+}
+
+// ============================================================
+// Source selector buttons (Consumption Items + Waiting / Errors)
+// The repeated selector increases specificity over UI5's persistent active state.
+// ============================================================
+$src-sel: '.app-page .aamlErrorSourceSelector.aamlErrorSourceSelector';
+
+.app-page .aamlErrorSourceSelector.aamlConsumptionSourceSelector.sapMFlexBox {
+    margin-block-start: .55rem !important;
+}
+
+#{$src-sel} .sapMBtn:not(.sapMBtnEmphasized):not(:hover):not(:active) .sapMBtnInner:not(.sapMBtnEmphasized) {
+    border-color: #c8d5e3 !important;
+    background: #fff !important;
+    background-image: none !important;
+    color: $primary !important;
+    box-shadow: 0 1px 2px rgba(#183b5b, .1) !important;
+    transform: translateY(0) !important;
+}
+
+#{$src-sel} .sapMBtn.sapMBtnEmphasized:not(:hover):not(:active) .sapMBtnInner,
+#{$src-sel} .sapMBtn:not(:hover):not(:active) .sapMBtnInner.sapMBtnEmphasized {
+    border-color: $primary !important;
+    background: $primary !important;
+    background-image: none !important;
+    color: $text-on-bar !important;
+    box-shadow: 0 2px 6px rgba($primary, .22) !important;
+    transform: translateY(0) !important;
+}
+
+#{$src-sel} .sapMBtn:not(.sapMBtnEmphasized):not(.sapMBtnDisabled):hover .sapMBtnInner:not(.sapMBtnEmphasized) {
+    border-color: $primary !important;
+    background: #eaf3fb !important;
+    color: $primary-dark !important;
+    box-shadow: 0 4px 9px rgba($primary, .18) !important;
+    transform: translateY(-1px) !important;
+}
+
+#{$src-sel} .sapMBtn.sapMBtnEmphasized:not(.sapMBtnDisabled):hover .sapMBtnInner,
+#{$src-sel} .sapMBtn:not(.sapMBtnDisabled):hover .sapMBtnInner.sapMBtnEmphasized {
+    border-color: $primary-light !important;
+    background: $primary-light !important;
+    color: $text-on-bar !important;
+    box-shadow: 0 4px 10px rgba($primary, .28) !important;
+    transform: translateY(-1px) !important;
+}
+
+#{$src-sel} .sapMBtn:not(.sapMBtnDisabled):active .sapMBtnInner {
+    border-color: $primary-dark !important;
+    background: $primary-dark !important;
+    color: $text-on-bar !important;
+    box-shadow: inset 0 1px 2px rgba(#082f52, .25) !important;
+    transform: translateY(0) scale(.98) !important;
+}
+
+#{$src-sel} .sapMBtn .sapMBtnContent,
+#{$src-sel} .sapMBtn .sapMBtnInner bdi {
+    color: inherit !important;
+}
+

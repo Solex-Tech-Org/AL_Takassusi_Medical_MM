@@ -88,6 +88,8 @@ extend service MaterialConsumptionService {
         SAPMaterialDocument     : String(10);
         SAPMaterialDocumentYear : String(4);
         SAPMaterialDocumentItem : String(6);
+        PostingVersion          : Integer;
+        PostingHistoryData      : LargeString;
         BatchDetails            : String(2000);
     }
 
@@ -101,9 +103,13 @@ extend service MaterialConsumptionService {
         StorageLocation : String(10);
         CostCenter      : String(20);
         ProfitCenter    : String(20);
+        GoodsMovementType : String(10);
         Status          : String(20);
         TotalItems      : Integer;
         PostedItems     : Integer;
+        ItemStatusSummary : String(500);
+        CancellableDocuments : Integer;
+        CanCancel       : Boolean;
         SAPDocuments    : String(500);
         Message         : String(500);
         createdAt       : Timestamp;
@@ -143,6 +149,26 @@ extend service MaterialConsumptionService {
         BatchDetails            : String(2000);
     }
 
+    type SharedItemCancellationResult {
+        ID                  : String(36);
+        TransactionNo       : String(20);
+        Line                : Integer;
+        Material            : String(40);
+        Status              : String(20);
+        Message             : String(500);
+        CancellationSucceeded : Boolean;
+    }
+
+    type SharedTransactionCancellationResult {
+        ID                  : String(36);
+        TransactionNo       : String(20);
+        Status              : String(30);
+        TotalDocuments      : Integer;
+        CancelledDocuments  : Integer;
+        FailedDocuments     : Integer;
+        Message             : String(5000);
+    }
+
     type SharedResult {
         Status                  : String;
         Message                 : String;
@@ -155,6 +181,9 @@ extend service MaterialConsumptionService {
     function listNursingAssignments()                             returns many NursingAssignment;
 
     function listSharedTransactions()                             returns many SharedTransactionSummary;
+
+    function listSharedTransactionsForPeriod(fromDate: Date,
+                                              toDate: Date)        returns many SharedTransactionSummary;
 
     function readSharedTransaction(ID: String(36))                returns SharedTransactionDetail;
 
@@ -172,6 +201,10 @@ extend service MaterialConsumptionService {
     action   saveSharedTransaction(input: SharedTransactionInput) returns SharedTransactionDetail;
 
     action   postSharedTransaction(input: SharedPostInput)        returns SharedResult;
+
+    action   cancelSharedItems(ids: many UUID, reason: String(255)) returns many SharedItemCancellationResult;
+
+    action   cancelSharedTransaction(ID: String(36), reason: String(255)) returns SharedTransactionCancellationResult;
 
     action   deleteSharedTransaction(ID: String(36))              returns SharedTransactionDeleteResult;
 

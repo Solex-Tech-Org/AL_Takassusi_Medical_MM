@@ -22,7 +22,7 @@
           </Toolbar>
           <VBox class="aamlSection">
             <Toolbar class="aamlTableToolbar">
-              <core:Icon src="sap-icon://document-text" class="aamlToolbarIcon"/>
+              <core:Icon src="sap-icon://calendar" class="aamlToolbarIcon"/>
               <Title text="{i18n>sharedDetails}" level="H3"/>
             </Toolbar>
             <HBox wrap="Wrap" alignItems="End" class="aamlFilterBar aamlFormBar">
@@ -101,6 +101,9 @@
                   <Column width="13rem" hAlign="Center">
                     <Text text="{i18n>filterSapDoc}"/>
                   </Column>
+                  <Column width="10rem" hAlign="Center">
+                    <Text text="SAP Document History"/>
+                  </Column>
                   <Column width="8rem" hAlign="Center">
                     <Text text="{i18n>colStatus}"/>
                   </Column>
@@ -128,6 +131,12 @@
                         <Text text="{path: 'view>Quantity', formatter: '.formatter.sharedQuantity'}" visible="{= ${view>StatusCode} === 'Posted' || ${view>StatusCode} === 'Blocked' || ${view>StatusCode} === 'Posting' }"/>
                       </HBox>
                       <Text text="{parts: [{path: 'view>SAPMaterialDocument'}, {path: 'view>SAPMaterialDocumentYear'}], formatter: '.formatter.sharedDocument'}"/>
+                      <VBox class="aamlPostingHistoryCell" alignItems="Center" justifyContent="Center">
+                        <Button class="aamlPostingHistoryButton" type="Transparent" icon="sap-icon://history"
+                          text="{parts: [{path: 'view>PostingHistoryData'}, {path: 'view>PostingVersion'}, {path: 'view>StatusCode'}, {path: 'view>SAPMaterialDocument'}], formatter: '.formatter.postingHistorySummary'}"
+                          tooltip="View SAP posting cycles, documents and reversals" press=".onShowSharedPostingHistory"
+                          visible="{parts: [{path: 'view>PostingHistoryData'}, {path: 'view>SAPMaterialDocument'}], formatter: '.formatter.hasPostingHistory'}" />
+                      </VBox>
                       <ObjectStatus class="aamlStatus" text="{path: 'view>StatusCode', formatter: '.formatter.sharedStatusText'}" state="{path: 'view>StatusCode', formatter: '.formatter.sharedTransactionStatusState'}" visible="{= !!${view>StatusCode} }"/>
                       <Text text="{view>StatusMessage}" class="aamlWrapFit"/>
                     </cells>
@@ -135,9 +144,13 @@
                 </items>
               </Table>
             </ScrollContainer>
-            <HBox justifyContent="End" class="aamlCardFooter aamlFilterActions">
+            <HBox justifyContent="SpaceBetween" alignItems="Center" class="aamlCardFooter aamlCardFooterSplit aamlFilterActions">
+              <Text text="{view>/selectedText}" class="aamlSelCount"/>
+              <HBox class="aamlFilterButtons">
+              <Button text="{= ${view>/selectedCount} > 0 ? ${i18n>cancelSharedItems} + ' (' + ${view>/selectedCount} + ')' : ${i18n>cancelSharedItems} }" icon="sap-icon://undo" type="Reject" press=".onCancelSelectedItems" class="aamlBtn aamlBtnWide" enabled="{view>/canCancelSelected}"/>
               <Button text="{i18n>sharedSaveTransaction}" icon="sap-icon://save" type="Emphasized" press=".onSaveTransaction" class="aamlBtn aamlBtnGo aamlBtnWide aamlBtnSave" enabled="{= !${view>/TransactionLocked} }"/>
-              <Button text="{i18n>sharedPostSelected}" icon="sap-icon://accept" type="Accept" press=".onPostSelected" class="aamlBtn aamlBtnPost aamlBtnWide" enabled="{= !${view>/TransactionLocked} }"/>
+              <Button text="{= ${view>/selectedCount} > 0 ? ${i18n>sharedPostSelected} + ' (' + ${view>/selectedCount} + ')' : ${i18n>sharedPostSelected} }" icon="sap-icon://accept" type="Accept" press=".onPostSelected" class="aamlBtn aamlBtnPost aamlBtnWide" enabled="{view>/canPostSelected}"/>
+              </HBox>
             </HBox>
           </VBox>
         </VBox>

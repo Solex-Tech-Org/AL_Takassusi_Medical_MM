@@ -121,6 +121,9 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
     this.on('receiveFromRis', req => cc.receiveFromRis(req.data.rows, req));
     this.on('calculateNuclear', req => cc.calculateRows(req.data.ids));
     this.on('postSelected', req => cc.postSelected(req.data.ids));
+    this.on('cancelCaseItems', req => cc.cancelCaseItems(req.data.ids, {
+      reason: String(req.data.reason || req.data.Reason || '').trim().slice(0, 255) || null
+    }));
     this.on('refreshSapDocumentItems', () => cc.refreshSapDocumentItems());
     this.on('refreshSapDocumentItemsForPeriod', req => cc.refreshSapDocumentItems(req.data));
     this.on('reversePrimary', req => cc.reversePrimary(req.data, req.user.id));
@@ -146,9 +149,19 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
     this.on('validateShared', req => sn.validate(req.data.input));
     this.on('postShared', req => sn.post(req.data.input));
     this.on('listSharedTransactions', () => sn.listTransactions());
+    this.on('listSharedTransactionsForPeriod', req => sn.listTransactions(req.data));
     this.on('readSharedTransaction', req => sn.transactionDetail(req.data.ID));
     this.on('saveSharedTransaction', req => sn.saveTransaction(req.data.input));
     this.on('postSharedTransaction', req => sn.postTransaction(req.data.input));
+    this.on('cancelSharedItems', async req => {
+      const items = await sn.cancelSharedItems(req.data.ids, {
+        reason: String(req.data.reason || '').trim().slice(0, 255) || null
+      });
+      return items;
+    });
+    this.on('cancelSharedTransaction', req => sn.cancelSharedTransaction(req.data.ID, {
+      reason: String(req.data.reason || req.data.Reason || '').trim().slice(0, 255) || null
+    }));
     this.on('deleteSharedTransaction', req => sn.deleteTransaction(req));
     this.on('readSapMaterialDocumentItems', req => {
       const { fromDate, toDate, plant, material, movementType } = req.data;
@@ -162,6 +175,30 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
         return req.reject(400, 'Choose a valid From and To posting date for the S/4 search.');
       }
       return getS4Api().listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType });
+    });
+    this.on('readSapMaterialDocumentItemsByReferences', req => {
+      let references;
+      try {
+        references = JSON.parse(String(req.data.documentReferences || ''));
+      } catch {
+        return req.reject(400, 'Provide SAP material-document references as a JSON array.');
+      }
+      if (!Array.isArray(references) || !references.length || references.length > 500) {
+        return req.reject(400, 'Provide between 1 and 500 SAP material-document references.');
+      }
+      const normalized = [...new Map(references.map(reference => {
+        const document = String(reference?.MaterialDocument || reference?.document || '').trim();
+        const year = String(reference?.MaterialDocumentYear || reference?.year || '').trim();
+        if (!/^\d{1,10}$/.test(document) || !/^\d{4}$/.test(year)) return null;
+        return [`${year}|${document}`, { MaterialDocument: document, MaterialDocumentYear: year }];
+      }).filter(Boolean)).values()];
+      if (!normalized.length) return req.reject(400, 'Each SAP reference must include a material document and four-digit year.');
+      return getS4Api().listMaterialDocumentItems({
+        documentReferences: normalized,
+        plant: '',
+        material: '',
+        movementType: ''
+      });
     });
     this.on('readSapSharedNursingItems', async req => {
       const postingDate = String(req.data.postingDate || '');

@@ -178,13 +178,17 @@ async function postWaste(close) {
   for (let i = 0; i < allocs.length; i++) {
     let sapItem = postedItems[i];
     if (postedItems.length && !res.Items?.length) {
-      const found = postedItems.findIndex((item, index) => !usedItems.has(index)
-        && String(item[caseField] || '') === String(allocs[i].CaseId || '')
-        && String(item.Material || '') === String(allocs[i].Material || '')
+      const matchesAllocation = item => String(item.Material || '') === String(allocs[i].Material || '')
         && String(item.Batch || '') === String(allocs[i].Batch || '')
         && (!Number.isFinite(Number(item.QuantityInBaseUnit))
-          || Math.abs(Number(item.QuantityInBaseUnit) - Number(allocs[i].WasteVials)) < 0.0005));
-      if (found >= 0) { sapItem = postedItems[found]; usedItems.add(found); }
+          || Math.abs(Number(item.QuantityInBaseUnit) - Number(allocs[i].WasteVials)) < 0.0005);
+      const found = postedItems.findIndex((item, index) => !usedItems.has(index)
+        && String(item[caseField] || '').trim() === String(allocs[i].CaseId || '').trim()
+        && matchesAllocation(item));
+      const foundWithoutCaseReference = found >= 0 ? found : postedItems.findIndex((item, index) => !usedItems.has(index)
+        && !String(item[caseField] || '').trim()
+        && matchesAllocation(item));
+      if (foundWithoutCaseReference >= 0) { sapItem = postedItems[foundWithoutCaseReference]; usedItems.add(foundWithoutCaseReference); }
       else sapItem = null;
     }
     await UPDATE(WasteAllocations, allocs[i].ID).with({

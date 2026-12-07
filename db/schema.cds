@@ -226,6 +226,7 @@ entity DocumentCancellations : cuid, managed {
     ReversalPostingDate     : Date;
     Status                  : String(20); // Processing | Cancelled | Failed | Uncertain | Blocked
     AttemptCount            : Integer default 0;
+    Reason                  : String(255);
     Message                 : String(500);
 }
 
@@ -307,6 +308,33 @@ entity SharedConsumptionItems : cuid {
     BatchAllocationsJson    : LargeString;
     AvailableAfter          : Decimal(15, 3);
     Message                 : String(255);
+    PostingVersion          : Integer default 1; // ← مضاف: bumped after cancellation -> new idempotency key
+}
+
+// ← مضاف: item-level cancellation audit for Shared Nursing lines
+@assert.unique: {
+    ItemPostingVersion: [SharedItem, PostingVersion, OriginalDocumentYear, OriginalDocument, OriginalDocumentItem]
+}
+entity SharedItemCancellations : cuid, managed {
+    SharedItem             : Association to SharedConsumptionItems;
+    Shared                 : Association to SharedConsumptions;
+    TransactionNo          : String(20);
+    Hospital               : String(20);
+    Modality               : String(20);
+    PostingVersion         : Integer;
+    Material               : String(40);
+    OriginalDocument       : String(10);
+    OriginalDocumentYear   : String(4);
+    OriginalDocumentItem   : String(6);
+    OriginalPostingDate    : Date;
+    ReversalDocument       : String(10);
+    ReversalDocumentYear   : String(4);
+    ReversalDocumentItem   : String(6);
+    ReversalPostingDate    : Date;
+    Status                 : String(20); // Processing | Cancelled | Failed | Uncertain
+    AttemptCount           : Integer default 0;
+    Reason                 : String(255);
+    Message                : String(500);
 }
 
 // ---------------- Configuration / master-data mirrors ----------------

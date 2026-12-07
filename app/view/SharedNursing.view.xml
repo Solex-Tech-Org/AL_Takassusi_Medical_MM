@@ -79,14 +79,20 @@
                 <Column width="9rem" hAlign="Center">
                   <Text text="{i18n>lblPlantSloc}"/>
                 </Column>
-                <Column width="8rem" hAlign="Center">
-                  <Text text="{i18n>colItemCount}"/>
+                <Column width="7rem" hAlign="Center">
+                  <Text text="{i18n>sharedTotalItems}"/>
+                </Column>
+                <Column width="6rem" hAlign="Center">
+                  <Text text="{i18n>sharedPostedItems}"/>
                 </Column>
                 <Column width="15rem" hAlign="Center">
-                  <Text text="{i18n>filterSapDoc}"/>
+                  <Text text="{i18n>sharedItemStatuses}"/>
                 </Column>
                 <Column width="9rem" hAlign="Center">
-                  <Text text="{i18n>colStatus}"/>
+                  <Text text="{i18n>sharedTransactionStatus}"/>
+                </Column>
+                <Column width="8rem" hAlign="Center">
+                  <Text text="{i18n>colCancel}"/>
                 </Column>
                 <Column width="8rem" hAlign="Center">
                   <Text text="{i18n>sharedDeleteColumn}"/>
@@ -100,13 +106,13 @@
                     <Text text="{view>Hospital}"/>
                     <Text text="{view>Modality}"/>
                     <Text text="{parts: [{path: 'view>Plant'}, {path: 'view>StorageLocation'}], formatter: '.formatter.plantSloc'}"/>
-                    <Text text="{parts: [{path: 'view>PostedItems'}, {path: 'view>TotalItems'}], formatter: '.formatter.sharedItemCount'}"/>
-                    <VBox items="{view>SAPDocumentList}" class="aamlSapDocumentList" alignItems="Center">
-                      <items>
-                        <Text text="{view>Document}" wrapping="false" class="aamlSapDocumentTag"/>
-                      </items>
-                    </VBox>
+                    <Text text="{view>TotalItems}"/>
+                    <Text text="{view>PostedItems}"/>
+                    <Text text="{view>ItemStatusSummary}" wrapping="true"/>
                     <ObjectStatus text="{path: 'view>Status', formatter: '.formatter.sharedStatusText'}" state="{path: 'view>Status', formatter: '.formatter.sharedTransactionStatusState'}" class="aamlSharedOverviewStatus"/>
+                    <Button text="{i18n>cancel}" icon="sap-icon://undo" type="Reject"
+                      tooltip="{i18n>cancelSharedTransaction}" enabled="{= ${view>CanCancel} &amp;&amp; !${view>/busy} }"
+                      press=".onCancelTransactionRow" class="aamlCancelSessionButton"/>
                     <Button icon="sap-icon://delete" type="Transparent" tooltip="{i18n>sharedDelete}" enabled="{view>CanDelete}" press=".onDeleteTransaction" class="aamlDeleteSessionButton"/>
                   </cells>
                 </ColumnListItem>

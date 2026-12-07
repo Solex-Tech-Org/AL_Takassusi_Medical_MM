@@ -1,6 +1,6 @@
 <core:FragmentDefinition xmlns="sap.m"
   xmlns:core="sap.ui.core">
-  <Dialog id="materialValueHelpDialog" title="{i18n>materialValueHelpTitle}" contentWidth="64rem" stretchOnPhone="true">
+  <Dialog id="materialValueHelpDialog" title="{i18n>materialValueHelpTitle}" contentWidth="64rem" stretchOnPhone="true" class="aamlMaterialValueHelpDialog">
     <content>
       <VBox width="100%" class="aamlMaterialValueHelp">
         <Text text="{i18n>materialValueHelpHint}" class="aamlMaterialValueHelpHint sapUiSmallMarginBottom"/>

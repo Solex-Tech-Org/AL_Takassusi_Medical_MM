@@ -1,7 +1,9 @@
 sap.ui.define([
     "aaml/material/controller/BaseController", "aaml/material/model/formatter", "aaml/material/model/models",
-    "sap/ui/model/Filter", "sap/ui/model/FilterOperator", "sap/m/MessageBox", "sap/m/MessageToast"
-], function (BaseController, formatter, models, Filter, FO, MessageBox, MessageToast) {
+    "sap/ui/model/Filter", "sap/ui/model/FilterOperator", "sap/m/MessageBox", "sap/m/MessageToast",
+    "sap/m/Dialog", "sap/m/Text", "sap/m/Label", "sap/m/TextArea", "sap/m/Button"
+], function (BaseController, formatter, models, Filter, FO, MessageBox, MessageToast,
+    Dialog, Text, Label, TextArea, Button) {
     "use strict";
 
     return BaseController.extend("aaml.material.controller.CaseConsumption", {
@@ -72,6 +74,7 @@ sap.ui.define([
             // A lookup failure must not prevent the user from opening the case review.
             try {
                 await this.callAction("refreshSapDocumentItemsForPeriod", { dateFrom: this._from, dateTo: this._to });
+                this.notifyMaterialReportChanged("case");
             } catch (e) {
                 console.warn("Could not refresh SAP material-document item numbers for the active period:", e);
             }
@@ -212,6 +215,7 @@ sap.ui.define([
                 const ids = contexts.map(context => context.getProperty("ID")).filter(Boolean);
                 if (ids.length) {
                     await this.callAction("calculateNuclear", { ids: ids });
+                    this.notifyMaterialReportChanged("case", { recordIds: ids, refreshSap: false });
                 }
                 // Rebind after recalculation and wait for the first page so the
                 // user sees the rows immediately when opening a session.
@@ -338,26 +342,54 @@ sap.ui.define([
 
         /** Confirm before cancelling the SAP items linked to selected cases. */
         onCancelSelectedCases: function () {
+            if (this._cancelDialogOpen || this._cancellingCases) { return; }
             const contexts = this.byId("caseTable").getSelectedContexts();
-            if (!contexts.length) { return MessageToast.show(this.getText("nothingSelected")); }
-            MessageBox.confirm(this.getText("confirmCancelCases", [contexts.length]), {
+            if (!contexts.length) { return MessageToast.show(this.getText("nothingSelectedForCancel")); }
+            this._cancelDialogOpen = true;
+            const reasonInput = new TextArea({ rows: 3, growing: true, maxLength: 255, width: "100%",
+                placeholder: this.getText("cancelReasonPlaceholder") });
+            const confirmButton = new Button({ text: this.getText("cancelSelectedCasesAction"), type: "Emphasized",
+                press: () => {
+                    if (this._cancellingCases) { return; }
+                    confirmButton.setEnabled(false);
+                    const reason = reasonInput.getValue().trim();
+                    dialog.close();
+                    this._cancelCases(contexts, reason);
+                } });
+            const dialog = new Dialog({
                 title: this.getText("cancelSelectedCasesTitle"),
-                actions: [this.getText("confirmCancelCasesAction"), MessageBox.Action.CANCEL],
-                emphasizedAction: this.getText("confirmCancelCasesAction"),
-                onClose: action => {
-                    if (action === this.getText("confirmCancelCasesAction")) this._cancelCases(contexts);
+                type: "Message",
+                content: [
+                    new Text({ text: this.getText("confirmCancelCases", [contexts.length]) }),
+                    new Label({ text: this.getText("cancelReasonPrompt"), labelFor: reasonInput }),
+                    reasonInput
+                ],
+                beginButton: confirmButton,
+                endButton: new Button({ text: this.getText("cancel"), press: () => dialog.close() }),
+                afterClose: () => {
+                    this._cancelDialogOpen = false;
+                    dialog.destroy();
                 }
             });
+            dialog.addStyleClass("aamlCancelConfirm");
+            dialog.open();
         },
 
-        _cancelCases: async function (contexts) {
+        _cancelCases: async function (contexts, reason) {
+            if (this._cancellingCases) { return; }
+            this._cancellingCases = true;
             const vm = this.getView().getModel("view");
             vm.setProperty("/busy", true);
             this._syncSelection();
             try {
-                const response = await this.callAction("cancelCaseItems", { ids: contexts.map(context => context.getProperty("ID")) });
+                const response = await this.callAction("cancelCaseItems", {
+                    ids: contexts.map(context => context.getProperty("ID")), reason
+                });
+                this.notifyMaterialReportChanged("case", {
+                    recordIds: contexts.map(context => context.getProperty("ID"))
+                });
                 const rows = response.value || [];
-                const cancelled = rows.filter(row => row.Status === "Ready").length;
+                const cancelled = rows.filter(row => row.CancellationSucceeded === true).length;
                 const failed = rows.length - cancelled;
                 const details = rows.map(row => `${row.CaseId || row.ID}: ${row.Status}${row.Message ? ` (${row.Message})` : ""}`);
                 const message = `${this.getText("cancelCasesResult", [cancelled, failed])}\n\n${details.join("\n")}`;
@@ -370,6 +402,7 @@ sap.ui.define([
             } finally {
                 vm.setProperty("/busy", false);
                 this._syncSelection();
+                this._cancellingCases = false;
             }
         },
 
@@ -378,6 +411,9 @@ sap.ui.define([
             vm.setProperty("/busy", true);
             try {
                 const res = await this.callAction("postSelected", { ids: ctxs.map(c => c.getProperty("ID")) });
+                this.notifyMaterialReportChanged("case", {
+                    recordIds: ctxs.map(context => context.getProperty("ID"))
+                });
                 const rows = res.value || [];
                 const posted = rows.filter(r => r.Status === "Posted").length;
                 const failed = rows.length - posted;

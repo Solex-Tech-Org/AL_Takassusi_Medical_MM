@@ -376,3 +376,21 @@ Authorization: {{auth}}
 ### Recalculate CS-0001 — inspect Case 2023 in all statuses if the after assertion fails
 GET {{host}}/ConsumptionTechnical?$filter=CaseId%20eq%20'2023'&$select=ID,CaseId,ServiceDate,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear
 Authorization: {{auth}}
+
+
+### Reversal reason: DocumentCancellationReport (من غير فلتر تاريخ)
+GET {{host}}/DocumentCancellationReport?$select=ID,OriginalDocument,OriginalDocumentYear,OriginalPostingDate,ReversalDocument,Status,Reason,Message,modifiedAt&$orderby=modifiedAt desc
+Authorization: {{auth}}
+
+
+### Reversal reason: CaseItemCancellationReport
+GET {{host}}/CaseItemCancellationReport?$select=ID,Request_ID,OriginalDocument,OriginalDocumentYear,OriginalDocumentItem,ReversalDocument,Status,Reason,modifiedAt&$orderby=modifiedAt desc
+Authorization: {{auth}}
+
+
+### بس سجلات اللي السبب فيها Test
+GET {{host}}/DocumentCancellationReport?$select=ID,OriginalDocument,OriginalDocumentYear,OriginalPostingDate,Status,Reason,Message,modifiedAt&$orderby=modifiedAt desc
+Authorization: {{auth}}
+
+###
+GET {{host}}/$metadata
