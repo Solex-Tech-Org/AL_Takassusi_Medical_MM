@@ -3922,6 +3922,29 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     }
 }
 
+// Keep the red pill after a mouse click; reserve the focus ring for keyboard use.
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible) {
+    outline: none !important;
+    box-shadow: none !important;
+
+    .sapMBtnInner,
+    .sapMBtnFocusDomRef {
+        outline: none !important;
+        box-shadow: none !important;
+    }
+
+    &::before,
+    &::after,
+    .sapMBtnInner::before,
+    .sapMBtnInner::after,
+    .sapMBtnFocusDomRef::before,
+    .sapMBtnFocusDomRef::after {
+        outline: none !important;
+        border: 0 !important;
+        box-shadow: none !important;
+    }
+}
+
 // إحساس ضغط واضح بدون تحريك مكان زر إعادة الحساب في الـ toolbar.
 .app-page .sapMTB.aamlTableToolbar .sapMBtn.aamlBtnRecalculate {
     cursor: pointer !important;

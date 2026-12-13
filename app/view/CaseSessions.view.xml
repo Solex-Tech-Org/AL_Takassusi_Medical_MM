@@ -82,7 +82,7 @@
               <Input
                 id="fSessionNo"
                 width="100%"
-                placeholder="CS-0001"
+                placeholder="{i18n>sharedFilterTransactionPlaceholder}"
                 submit=".onSearch"
                 liveChange=".onFilterInput"
               />
@@ -97,7 +97,7 @@
                 valueFormat="yyyy-MM-dd"
                 displayFormat="medium"
                 width="100%"
-                placeholder="{i18n>filterDate}"
+                placeholder="{i18n>sharedFilterDatePlaceholder}"
                 change=".onFilterInput"
               />
             </VBox>

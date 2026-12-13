@@ -3312,6 +3312,25 @@ html {
   white-space: nowrap !important;
 }
 
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible) .sapMBtnInner,
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible) .sapMBtnFocusDomRef {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible)::before, .app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible)::after,
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible) .sapMBtnInner::before,
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible) .sapMBtnInner::after,
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible) .sapMBtnFocusDomRef::before,
+.app-page .aamlTable .aamlCancelSessionButton.sapMBtn:focus:not(:focus-visible) .sapMBtnFocusDomRef::after {
+  outline: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
 .app-page .sapMTB.aamlTableToolbar .sapMBtn.aamlBtnRecalculate {
   cursor: pointer !important;
   touch-action: manipulation;

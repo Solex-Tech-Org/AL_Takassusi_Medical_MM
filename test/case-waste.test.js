@@ -34,7 +34,7 @@ beforeEach(async () => {
   api.mock.byKey.clear(); api.mock.documents.clear();
   for (const name of ['WasteAllocations', 'BatchAllocations', 'PostingLogs', 'ValidationEvents', 'CasePostingHistory',
     'CaseItemCancellations', 'DocumentCancellations', 'Reversals', 'ConsumptionRequests', 'DailyCloses',
-    'BatchStockSnapshot', 'MaterialMaster', 'HospitalModalityMap', 'MovementTypeConfig', 'Hospitals', 'Modalities'])
+    'ConsumptionSessions', 'BatchStockSnapshot', 'MaterialMaster', 'HospitalModalityMap', 'MovementTypeConfig', 'Hospitals', 'Modalities'])
     await DELETE.from(entities[name]);
   await INSERT.into(entities.Hospitals).entries({ Code: 'S001' });
   await INSERT.into(entities.Modalities).entries({ Code: 'Z01' });
@@ -259,4 +259,109 @@ test('waste retry is available for posted nuclear cases with pending or definite
       assert.equal(caseFormatter.canRetryCaseWaste('Posted', materialClass, wasteStatus, '4900000001', '2026'), true);
   assert.equal(caseFormatter.num3(null), '');
   assert.equal(caseFormatter.num3(0), '0.000');
+});
+
+test('uncertain cancellation recovers its audited document after the active case reference is gone', async () => {
+  const sessionId = randomUUID();
+  const request = await row({ Status: 'Ready', SAPMaterialDocument: null, SAPMaterialDocumentYear: null });
+  await INSERT.into(entities.ConsumptionSessions).entries({
+    ID: sessionId, SessionNo: 'CS-TEST', DateFrom: date, DateTo: date
+  });
+  await INSERT.into(entities.CasePostingHistory).entries({
+    ID: randomUUID(), Request_ID: request.ID, PostingVersion: 1, Scenario: 'NuclearConsumption',
+    OriginalDocument: '4900000999', OriginalDocumentYear: '2026', OriginalDocumentItem: '1',
+    OriginalPostingDate: date, Status: 'Posted'
+  });
+  await INSERT.into(entities.DocumentCancellations).entries({
+    ID: randomUUID(), Session_ID: sessionId, Scope: 'Primary',
+    OriginalDocument: '4900000999', OriginalDocumentYear: '2026',
+    OriginalPostingDate: date, Status: 'Uncertain'
+  });
+  const oldDate = api.getMaterialDocumentPostingDate;
+  const oldCancel = api.cancelMaterialDocument;
+  let cancellationCalls = 0;
+  api.getMaterialDocumentPostingDate = async () => { throw new Error('SAP temporarily unavailable'); };
+  api.cancelMaterialDocument = async () => { cancellationCalls++; throw new Error('must not repeat cancellation'); };
+  try {
+    const result = await require('../srv/lib/case-sessions').cancelSession({
+      data: { ID: sessionId },
+      reject: (code, message) => { throw new Error(`${code}: ${message}`); }
+    });
+    assert.equal(result.Status, 'Cancellation Uncertain');
+    assert.equal(result.TotalDocuments, 1);
+    assert.match(result.Message, /4900000999\/2026/);
+    assert.equal(cancellationCalls, 0);
+  } finally {
+    api.getMaterialDocumentPostingDate = oldDate;
+    api.cancelMaterialDocument = oldCancel;
+  }
+});
+
+test('uncertain cancellation without an audited link reports the missing reference without sending SAP cancellation', async () => {
+  const sessionId = randomUUID();
+  await INSERT.into(entities.ConsumptionSessions).entries({
+    ID: sessionId, SessionNo: 'CS-ORPHAN', DateFrom: date, DateTo: date
+  });
+  await INSERT.into(entities.DocumentCancellations).entries({
+    ID: randomUUID(), Session_ID: sessionId, Scope: 'Primary',
+    OriginalDocument: '4900000998', OriginalDocumentYear: '2026', Status: 'Uncertain'
+  });
+  const result = await require('../srv/lib/case-sessions').cancelSession({
+    data: { ID: sessionId },
+    reject: (code, message) => { throw new Error(`${code}: ${message}`); }
+  });
+  assert.equal(result.Status, 'Cancellation Uncertain');
+  assert.match(result.Message, /without a verified case posting history/);
+  assert.match(result.Message, /No cancellation was sent/);
+});
+
+test('audited uncertain cancellation verifies an existing SAP reversal without resending cancellation', async () => {
+  const sessionId = randomUUID();
+  const request = await row({ Status: 'Ready', SAPMaterialDocument: null, SAPMaterialDocumentYear: null });
+  await INSERT.into(entities.ConsumptionSessions).entries({
+    ID: sessionId, SessionNo: 'CS-RECONCILE', DateFrom: date, DateTo: date
+  });
+  await INSERT.into(entities.CasePostingHistory).entries({
+    ID: randomUUID(), Request_ID: request.ID, PostingVersion: 1, Scenario: 'NuclearConsumption',
+    OriginalDocument: '4900000999', OriginalDocumentYear: '2026', OriginalDocumentItem: '1',
+    OriginalPostingDate: date, Status: 'Posted'
+  });
+  await INSERT.into(entities.DocumentCancellations).entries({
+    ID: randomUUID(), Session_ID: sessionId, Scope: 'Primary',
+    OriginalDocument: '4900000999', OriginalDocumentYear: '2026',
+    OriginalPostingDate: date, Status: 'Uncertain'
+  });
+  const original = {
+    MaterialDocument: '4900000999', MaterialDocumentYear: '2026', MaterialDocumentItem: '1',
+    Material: request.Material, Plant: request.Plant, StorageLocation: request.StorageLocation,
+    Batch: 'B1', QuantityInBaseUnit: '.5', CaseId: request.CaseId,
+    GoodsMovementIsCancelled: true, PostingDate: date,
+    ReversalDocument: '4900001888', ReversalDocumentYear: '2026',
+    ReversalDocumentItem: '1', ReversalPostingDate: date
+  };
+  const reversal = { ...original, MaterialDocument: '4900001888', GoodsMovementIsCancelled: false };
+  const oldMethods = {
+    getMaterialDocumentPostingDate: api.getMaterialDocumentPostingDate,
+    findDocumentItems: api.findDocumentItems,
+    listMaterialDocumentItems: api.listMaterialDocumentItems,
+    cancelMaterialDocument: api.cancelMaterialDocument
+  };
+  let cancellationCalls = 0;
+  api.getMaterialDocumentPostingDate = async () => date;
+  api.findDocumentItems = async document => document === '4900000999' ? [original] : [reversal];
+  api.listMaterialDocumentItems = async () => [original];
+  api.cancelMaterialDocument = async () => { cancellationCalls++; throw new Error('duplicate cancellation'); };
+  try {
+    const result = await require('../srv/lib/case-sessions').cancelSession({
+      data: { ID: sessionId },
+      reject: (code, message) => { throw new Error(`${code}: ${message}`); }
+    });
+    assert.equal(result.Status, 'Cancelled');
+    assert.equal(result.CancelledDocuments, 1);
+    assert.equal(cancellationCalls, 0);
+    const audit = await SELECT.one.from(entities.DocumentCancellations).where({ Session_ID: sessionId });
+    assert.equal(audit.ReversalDocument, '4900001888');
+  } finally {
+    Object.assign(api, oldMethods);
+  }
 });

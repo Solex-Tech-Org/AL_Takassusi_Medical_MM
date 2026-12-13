@@ -115,11 +115,45 @@ async function sessionDocuments(session) {
 }
 
 async function cancellationSummary(session) {
-  const { DocumentCancellations } = E();
+  const { DocumentCancellations, ConsumptionRequests, CasePostingHistory, DailyCloses, WasteAllocations } = E();
   const docs = await sessionDocuments(session);
   const records = await SELECT.from(DocumentCancellations);
   const byKey = new Map(records.map(record => [documentKey(record.OriginalDocument, record.OriginalDocumentYear), record]));
   const states = docs.map(doc => ({ ...doc, cancellation: byKey.get(doc.key) || null }));
+  // An uncertain cancellation can outlive the active references on case rows.
+  // Recover only documents backed by this transaction's persisted posting audit;
+  // this path is read-only against SAP and cannot create another cancellation.
+  const known = new Set(states.map(doc => doc.key));
+  const missing = records.filter(record => record.Session_ID === session.ID && record.Status === 'Uncertain'
+    && !known.has(documentKey(record.OriginalDocument, record.OriginalDocumentYear)));
+  if (missing.length) {
+    const requests = await SELECT.from(ConsumptionRequests).columns('ID', 'CaseId')
+      .where({ ServiceDate: { between: session.DateFrom, and: session.DateTo } });
+    const requestById = new Map(requests.map(row => [row.ID, row]));
+    const history = requests.length ? await selectByIds(CasePostingHistory, 'Request_ID', requests.map(row => row.ID)) : [];
+    const closes = await SELECT.from(DailyCloses).columns('ID')
+      .where({ ServiceDate: { between: session.DateFrom, and: session.DateTo } });
+    const waste = closes.length ? await selectByIds(WasteAllocations, 'DailyClose_ID', closes.map(row => row.ID)) : [];
+    for (const record of missing) {
+      const key = documentKey(record.OriginalDocument, record.OriginalDocumentYear);
+      const requestHistory = history.filter(row => documentKey(row.OriginalDocument, row.OriginalDocumentYear) === key);
+      const wasteHistory = waste.filter(row => documentKey(row.SAPMaterialDocument, row.SAPMaterialDocumentYear) === key);
+      if (record.Scope === 'Primary' && !requestHistory.length) continue;
+      if (record.Scope === 'Waste' && !wasteHistory.length) continue;
+      const requestIds = new Set(requestHistory.map(row => row.Request_ID).filter(Boolean));
+      states.push({
+        key, document: String(record.OriginalDocument), year: String(record.OriginalDocumentYear),
+        postingDate: record.OriginalPostingDate || null, scope: record.Scope,
+        scenario: record.Scope === 'Waste' ? 'NuclearWaste' : requestHistory[0]?.Scenario || 'Normal',
+        requestIds, closeIds: new Set(wasteHistory.map(row => row.DailyClose_ID).filter(Boolean)),
+        caseIds: new Set([
+          ...[...requestIds].map(id => requestById.get(id)?.CaseId),
+          ...wasteHistory.map(row => row.CaseId)
+        ].filter(Boolean).map(id => String(id).trim())),
+        cancellation: record
+      });
+    }
+  }
   return summarizeDocumentStates(states);
 }
 
@@ -448,7 +482,20 @@ async function cancelSessionInternal(req) {
 
   const summary = await cancellationSummary(session);
   await hydrateReversalPostingDates(summary.documents);
-  if (!summary.documents.length) return reject(409, `Transaction ${session.SessionNo} has no SAP material documents available for cancellation.`);
+  const uncertainRecords = await SELECT.from(DocumentCancellations)
+    .where({ Session_ID: ID, Status: 'Uncertain' });
+  const unmapped = uncertainRecords.filter(record => !summary.documents.some(doc =>
+    doc.key === documentKey(record.OriginalDocument, record.OriginalDocumentYear)));
+  if (unmapped.length) return {
+    ID, SessionNo: session.SessionNo, Status: 'Cancellation Uncertain',
+    TotalDocuments: summary.documents.length + unmapped.length,
+    CancelledDocuments: summary.documents.filter(doc => doc.cancellation?.Status === 'Cancelled').length,
+    FailedDocuments: unmapped.length,
+    Message: `Transaction ${session.SessionNo} has ${unmapped.length} uncertain SAP cancellation(s) without a verified case posting history or waste allocation link. Check SAP and restore the document references before retrying. No cancellation was sent.`
+  };
+  if (!summary.documents.length) {
+    return reject(409, `Transaction ${session.SessionNo} has no SAP material documents available for cancellation.`);
+  }
   const s4 = getS4Api();
   const sessionCaseIds = new Set((await SELECT.from(E().ConsumptionRequests)
     .columns('CaseId').where({ ServiceDate: { between: session.DateFrom, and: session.DateTo } }))
