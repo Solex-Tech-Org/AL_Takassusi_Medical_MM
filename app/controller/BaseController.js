@@ -52,14 +52,17 @@ sap.ui.define([
             const current = entry.Current === true || entry.IsCurrent === true;
             const rawItemCancellations = entry.ItemCancellations || entry.Cancellations;
             const itemCancellations = Array.isArray(rawItemCancellations) ? rawItemCancellations : [];
+            const originalItems = entry.OriginalDocumentItems || (entry.OriginalDocumentItem ? [entry.OriginalDocumentItem] : []);
             return {
                 Heading: `Posting cycle v${entry.PostingVersion || 1}`,
                 StatusText: current ? "Current · Posted" : status,
                 StatusState: current || status === "Posted" ? (current ? "Success" : "Information")
                     : ["Reversed", "Cancelled"].includes(status) ? "Warning"
                         : ["Failed", "Uncertain"].includes(status) ? "Error" : "Information",
-                OriginalReference: documentReference(entry.OriginalDocument, entry.OriginalDocumentYear,
-                    entry.OriginalDocumentItems || (entry.OriginalDocumentItem ? [entry.OriginalDocumentItem] : [])),
+                OriginalDocument: entry.OriginalDocument,
+                OriginalDocumentYear: entry.OriginalDocumentYear,
+                OriginalDocumentItems: Array.isArray(originalItems) ? originalItems : String(originalItems).split(","),
+                OriginalReference: documentReference(entry.OriginalDocument, entry.OriginalDocumentYear, originalItems),
                 HasOriginalReference: !!entry.OriginalDocument,
                 OriginalPostingDate: postingDateLabel(entry.OriginalPostingDate),
                 HasOriginalPostingDate: !!entry.OriginalPostingDate,
@@ -134,9 +137,11 @@ sap.ui.define([
                 this._postingHistoryAnchorId = null;
                 return;
             }
-            popover.setModel(new JSONModel({ Context: contextText || "", Cycles: cycles }), "postingHistory");
+            const history = new JSONModel({ Context: contextText || "", Cycles: cycles });
+            popover.setModel(history, "postingHistory");
             popover.openBy(source);
             this._postingHistoryAnchorId = source.getId();
+            return history;
         },
 
         /** Call an unbound OData V4 action; resolves to the result object. */
@@ -149,8 +154,9 @@ sap.ui.define([
         },
 
         /** Call an unbound OData V4 function using a deferred operation binding. */
-        callFunction: async function (name, params) {
-            const op = this.getODataModel().bindContext(`/${name}(...)`);
+        callFunction: async function (name, params, groupId) {
+            const bindingParameters = groupId ? { $$groupId: groupId } : undefined;
+            const op = this.getODataModel().bindContext(`/${name}(...)`, undefined, bindingParameters);
             Object.entries(params || {}).forEach(([key, value]) => op.setParameter(key, value));
             await op.execute();
             return op.getBoundContext().getObject();

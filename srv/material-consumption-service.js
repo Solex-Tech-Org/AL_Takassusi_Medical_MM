@@ -7,6 +7,7 @@ const cc = require('./lib/case-consumption');
 const dc = require('./lib/daily-close');
 const sn = require('./lib/shared-nursing');
 const cs = require('./lib/case-sessions');
+const { equipment: validateEquipment } = require('../common/validation/validators');
 const { getS4Api } = require('../common/integration/s4-material-api');
 const productCatalogApi = require('../common/integration/s4-product-catalog-api');
 const { SELECT, INSERT, UPDATE } = cds.ql;
@@ -120,6 +121,8 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
 
     this.on('receiveFromRis', req => cc.receiveFromRis(req.data.rows, req));
     this.on('calculateNuclear', req => cc.calculateRows(req.data.ids));
+    this.on('blockCasePosting', req => cc.setPostingBlock(req.data.ID, true));
+    this.on('unblockCasePosting', req => cc.setPostingBlock(req.data.ID, false));
     this.on('postSelected', req => cc.postSelected(req.data.ids));
     this.on('cancelCaseItems', req => cc.cancelCaseItems(req.data.ids, {
       reason: String(req.data.reason || req.data.Reason || '').trim().slice(0, 255) || null
@@ -130,7 +133,9 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
     this.on('determineLiquidBatch', req => cc.determineLiquidBatch(req.data.serviceDate));
     this.on('determinePowderBatch', req => cc.determinePowderBatch(req.data));
     this.on('calculateWaste', req => dc.previewWaste(req.data.serviceDate));
-    this.on('executeDailyClose', req => dc.executeDailyClose(req.data.serviceDate));
+    this.on('executeDailyClose', req => dc.executeDailyClose(req.data.serviceDate, {
+      material: req.data.material, plant: req.data.plant, storageLocation: req.data.storageLocation
+    }));
     this.on('reverseWaste', req => dc.reverseWaste(req.data.dailyCloseId, req.data.reason));
     this.on('getNuclearPostingStatus', req => dc.getNuclearPostingStatus(req.data.caseId));
     this.on('listNursingAssignments', () => sn.listNursingAssignments());
@@ -174,9 +179,9 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
       if (!validDate(fromDate) || !validDate(toDate) || fromDate > toDate) {
         return req.reject(400, 'Choose a valid From and To posting date for the S/4 search.');
       }
-      return getS4Api().listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType });
+      return getS4Api().listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType, includeScanType: true });
     });
-    this.on('readSapMaterialDocumentItemsByReferences', req => {
+    this.on(['readSapMaterialDocumentItemsByReferences', 'readSapCaseDocumentScanTypes'], req => {
       let references;
       try {
         references = JSON.parse(String(req.data.documentReferences || ''));
@@ -195,6 +200,7 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
       if (!normalized.length) return req.reject(400, 'Each SAP reference must include a material document and four-digit year.');
       return getS4Api().listMaterialDocumentItems({
         documentReferences: normalized,
+        includeScanType: true,
         plant: '',
         material: '',
         movementType: ''
@@ -326,7 +332,17 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
         if (serviceDate < dateFrom || serviceDate > dateTo) {
           return req.reject(400, `Case row ${index + 1} has a Service Date outside the selected transaction period.`);
         }
-        normalizedRows.push({ ...rows[index], CaseId: caseId, ServiceDate: serviceDate });
+        const equipment = String(rows[index].Equipment ?? '').trim();
+        const [equipmentIssue] = validateEquipment(equipment);
+        if (equipmentIssue) {
+          return req.reject(400, `Case ${caseId} (import row ${index + 1}): ${equipmentIssue.message}`);
+        }
+        const scanType = String(rows[index].ScanType ?? '').trim();
+        if (scanType.length > 40) {
+          return req.reject(400, `Case ${caseId} (import row ${index + 1}): Scan Type must not exceed 40 characters.`);
+        }
+        normalizedRows.push({ ...rows[index], CaseId: caseId, Equipment: equipment || null,
+          ScanType: scanType || null, ServiceDate: serviceDate });
       }
 
       // Identify the same case row independently of the selected transaction period.
@@ -382,6 +398,8 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
       const sourceRows = freshRows.map(({ row, identity }) => {
         return {
           CaseId: row.CaseId,
+          Equipment: row.Equipment,
+          ScanType: row.ScanType,
           // Stable across sessions so the database unique constraint also protects retries.
           SourceRecordId: `XLSX-${crypto.createHash('sha256').update(identity).digest('hex')}`,
           ProcedureCode: row.ProcedureCode,
@@ -433,6 +451,11 @@ module.exports = class MaterialConsumptionService extends cds.ApplicationService
     });
     this.after('READ', 'CaseSessions', result => cs.fillCounts(result));
     this.after('READ', 'CaseConsumption', async (result, req) => {
+      try { await cc.attachWasteDocuments(result); }
+      catch (error) {
+        console.error('Could not load case waste document links:', error);
+        req.warn(503, 'Case rows loaded, but waste document details are unavailable.');
+      }
       try {
         return await cc.attachPostingHistory(result);
       } catch (error) {

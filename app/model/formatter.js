@@ -3,6 +3,7 @@ sap.ui.define([], function () {
     const CLASS = { Normal: "Normal", NuclearLiquid: "NM Liquid", NuclearPowder: "NM Powder", NursingShared: "Nursing" };
     const STATE = {
         Ready: "Success", Posted: "Information", Success: "Success", Blocked: "Error", NeedsCorrection: "Error", Error: "Error", BusinessError: "Error", TechnicalError: "Error",
+        PostingBlocked: "Warning", WastePending: "Warning", NoWaste: "Success", Incomplete: "Warning",
         Reversed: "Warning", Pending: "Warning", Received: "Information", Open: "Warning", Completed: "Success",
         Draft: "Warning", Posting: "Information", PartiallyPosted: "Warning", Simulated: "Warning",
         Cancelled: "Error", "Partially Cancelled": "Warning",
@@ -25,6 +26,19 @@ sap.ui.define([], function () {
         return [];
     };
     return {
+        scanType: (code, descriptions) => {
+            const value = String(code || "").trim();
+            if (!value) return "—";
+            const description = descriptions && Object.hasOwn(descriptions, value) ? descriptions[value] : "";
+            return description ? `${value} – ${description}` : value;
+        },
+        canRetryCaseWaste: (status, materialClass, wasteStatus, document, year) => status === "Posted"
+            && ["NuclearLiquid", "NuclearPowder"].includes(materialClass)
+            && !!String(document || "").trim() && !!String(year || "").trim()
+            && ["WastePending", "Error", "Incomplete"].includes(wasteStatus),
+        canToggleCasePosting: (status, message) => status === "PostingBlocked" ||
+            (["Received", "Ready", "Blocked", "NeedsCorrection", "Error"].includes(status)
+                && !/(?:SAP posting result (?:could not be confirmed|is uncertain)|uncertain POST|Do not retry until .*SAP|verify .*SAP before retrying)/i.test(message || "")),
         classText: c => CLASS[c] || c || "",
         qtyUnit: (q, u) => (q == null ? "" : `${Number(q)} ${u || ""}`.trim()),
         num3: v => (v == null ? "" : Number(v).toFixed(3)),

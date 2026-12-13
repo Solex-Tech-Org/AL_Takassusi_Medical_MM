@@ -101,7 +101,7 @@
               <items>
                 <ColumnListItem type="Active" press=".onTransactionRowPress">
                   <cells>
-                    <Text text="{view>TransactionNo}"/>
+                    <Text text="{view>TransactionNo}" textAlign="Center" width="100%" class="aamlSessionIdText"/>
                     <Text text="{view>PostingDate}"/>
                     <Text text="{view>Hospital}"/>
                     <Text text="{view>Modality}"/>

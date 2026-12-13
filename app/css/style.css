@@ -3301,6 +3301,7 @@ html {
 .app-page .aamlTable .aamlCancelSessionButton.sapMBtn .sapMBtnInner {
   gap: 0.35rem;
   padding-inline: 0.6rem !important;
+  border: 1px solid #b91c1c !important;
   border-radius: 999px !important;
 }
 .app-page .aamlTable .aamlCancelSessionButton.sapMBtn .sapMBtnContent,
@@ -3753,9 +3754,9 @@ html {
 .app-page .aamlSessionStatus.aamlStatus.aamlStatus.aamlStatus.aamlStatus.sapMObjStatus {
   flex: 0 0 auto !important;
   display: inline-flex !important;
-  width: max-content !important;
-  min-width: 6.5rem !important;
-  max-width: none !important;
+  width: 10rem !important;
+  min-width: 10rem !important;
+  max-width: 10rem !important;
   padding-inline: 0.7rem !important;
   white-space: nowrap !important;
 }
@@ -4770,4 +4771,198 @@ html {
 .app-page .aamlErrorSourceSelector.aamlErrorSourceSelector .sapMBtn .sapMBtnContent,
 .app-page .aamlErrorSourceSelector.aamlErrorSourceSelector .sapMBtn .sapMBtnInner bdi {
   color: inherit !important;
+}
+
+.app-page .aamlTable .aamlStatus.aamlStatus.sapMObjStatus.aamlCaseRowStatus {
+  width: 8.5rem !important;
+  min-width: 8.5rem !important;
+  max-width: 8.5rem !important;
+  height: 1.75rem !important;
+}
+
+.app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus:not(:focus-visible), .app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus:not(:focus-visible) .sapMBtnInner, .app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus:not(:focus-visible) .sapMBtnFocusDomRef {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus::before, .app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus::after, .app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus .sapMBtnInner::before, .app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus .sapMBtnInner::after, .app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus .sapMBtnFocusDomRef::before, .app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus .sapMBtnFocusDomRef::after {
+  outline: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+.app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled):focus-visible .sapMBtnInner {
+  outline: 2px solid #0a6ed1 !important;
+  outline-offset: 2px;
+  border-radius: 0.375rem;
+}
+
+.app-page .aamlCreateBar .aamlFilterActions .aamlBtn.aamlExcelButton.sapMBtn {
+  height: 2rem !important;
+  min-height: 2rem !important;
+}
+.app-page .aamlCreateBar .aamlFilterActions .aamlBtn.aamlExcelButton.sapMBtn .sapMBtnInner {
+  box-sizing: border-box;
+  height: 100% !important;
+  border: 1px solid #0b5cab !important;
+  border-radius: 8px !important;
+  background: #ffffff !important;
+  color: #0b5cab !important;
+}
+.app-page .aamlCreateBar .aamlFilterActions .aamlBtn.aamlExcelButton.sapMBtn:not(.sapMBtnDisabled):hover .sapMBtnInner, .app-page .aamlCreateBar .aamlFilterActions .aamlBtn.aamlExcelButton.sapMBtn:not(.sapMBtnDisabled) .sapMBtnInner.sapMBtnHoverable:hover {
+  background: rgba(11, 92, 171, 0.08) !important;
+}
+.app-page .aamlCreateBar .aamlFilterActions .aamlBtn.aamlExcelButton.sapMBtn:not(.sapMBtnDisabled):active .sapMBtnInner, .app-page .aamlCreateBar .aamlFilterActions .aamlBtn.aamlExcelButton.sapMBtn:not(.sapMBtnDisabled) .sapMBtnInner.sapMBtnActive {
+  background: rgba(11, 92, 171, 0.15) !important;
+  border-color: #08417a !important;
+}
+.app-page .aamlCreateBar .aamlFilterActions .aamlBtn.aamlExcelButton.sapMBtn:focus-visible .sapMBtnInner {
+  outline: 2px solid rgba(11, 92, 171, 0.5) !important;
+  outline-offset: 2px !important;
+}
+
+.app-page .aamlTable .aamlSessionIdText.sapMText {
+  text-align: center !important;
+  font-weight: 700 !important;
+  color: #0b5cab !important;
+}
+
+.aamlImportDialog .aamlImportBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  width: 100%;
+  box-sizing: border-box;
+}
+.aamlImportDialog .sapMFlexItem {
+  min-width: 0;
+}
+.aamlImportDialog .aamlImportBody > .sapMFlexItem {
+  width: 100%;
+}
+.aamlImportDialog .aamlImportFileCard {
+  display: flex !important;
+  align-items: center !important;
+  gap: 1rem !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding: 1rem 1.25rem !important;
+  border: 1px solid #d5e5f5 !important;
+  border-radius: 0.6rem !important;
+  background: #f5f9fd !important;
+}
+.aamlImportDialog .aamlImportFileIcon {
+  flex: 0 0 2.75rem !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 2.75rem !important;
+  height: 2.75rem !important;
+  padding: 0.45rem !important;
+  box-sizing: border-box !important;
+  border-radius: 0.5rem !important;
+  background: #16a34a !important;
+  color: #fff !important;
+  font-size: 1.35rem !important;
+}
+.aamlImportDialog .aamlImportFileInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.aamlImportDialog .aamlImportFileName.sapMText {
+  color: #1d334a !important;
+  font-size: 1rem !important;
+  font-weight: 700 !important;
+  overflow-wrap: anywhere;
+}
+.aamlImportDialog .aamlImportSummary.sapMText {
+  color: #4b5b6d !important;
+  font-size: 0.875rem !important;
+  line-height: 1.5 !important;
+}
+.aamlImportDialog .aamlImportPeriod {
+  display: flex !important;
+  flex-wrap: nowrap;
+  gap: 1.25rem !important;
+  width: 100% !important;
+}
+.aamlImportDialog .aamlImportPeriod > .sapMFlexItem {
+  flex: 1 1 0 !important;
+  width: auto !important;
+  min-width: 0 !important;
+}
+.aamlImportDialog .aamlImportField {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+.aamlImportDialog .aamlImportField .sapMLabel {
+  display: block;
+  margin-bottom: 0.4rem;
+  color: #374151;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.aamlImportDialog .aamlImportField .sapMInputBase,
+.aamlImportDialog .aamlImportField .sapMInput {
+  width: 100% !important;
+  margin: 0 !important;
+}
+.aamlImportDialog .aamlImportHint {
+  width: 100% !important;
+  box-sizing: border-box;
+}
+@media (max-width: 40rem) {
+  .aamlImportDialog .aamlImportPeriod {
+    flex-direction: column !important;
+    gap: 0.85rem !important;
+  }
+}
+
+.aamlImportDialog .sapMDialogScrollCont {
+  padding: 1.25rem 1.5rem !important;
+  box-sizing: border-box !important;
+}
+.aamlImportDialog .aamlImportBody {
+  width: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+}
+.aamlImportDialog .aamlImportPeriod {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  margin: 0 !important;
+  gap: 1.25rem !important;
+}
+.aamlImportDialog .aamlImportPeriod > .sapMFlexItem {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  max-width: calc(50% - 0.625rem) !important;
+  box-sizing: border-box !important;
+}
+.aamlImportDialog .aamlImportField,
+.aamlImportDialog .aamlImportField .sapMInputBase,
+.aamlImportDialog .aamlImportField .sapMInput {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+.aamlImportDialog .aamlImportHint,
+.aamlImportDialog .aamlImportFileCard {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+@media (max-width: 40rem) {
+  .aamlImportDialog .aamlImportPeriod {
+    flex-direction: column !important;
+  }
+  .aamlImportDialog .aamlImportPeriod > .sapMFlexItem {
+    max-width: 100% !important;
+  }
 }

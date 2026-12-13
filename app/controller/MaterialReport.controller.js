@@ -409,10 +409,17 @@ sap.ui.define([
                         reportData.itemCancellations.push(...cancellations);
                     });
                 } else {
-                    const transactionResult = await this.callFunction("listSharedTransactionsForPeriod", { fromDate, toDate });
-                    reportData.sharedTransactions = Array.isArray(transactionResult)
-                        ? transactionResult
-                        : (transactionResult && (transactionResult.value || transactionResult.Items)) || [];
+                    try {
+                        const transactionResult = await this.callFunction(
+                            "listSharedTransactionsForPeriod", { fromDate, toDate }, "$direct"
+                        );
+                        reportData.sharedTransactions = Array.isArray(transactionResult)
+                            ? transactionResult
+                            : (transactionResult && (transactionResult.value || transactionResult.Items)) || [];
+                    } catch (sharedError) {
+                        console.warn("Shared Nursing transaction references could not be refreshed", sharedError);
+                        reportData.sharedTransactions = previousReportData.sharedTransactions || [];
+                    }
                     const batches = [];
                     for (let index = 0; index < auditIds.length; index += 60) batches.push(auditIds.slice(index, index + 60));
                     const pages = await mapWithConcurrency(batches, 4, async batch => {
@@ -495,7 +502,7 @@ sap.ui.define([
                             const refreshedSapPages = await mapWithConcurrency(batches, 3, async batch => {
                                 const result = await this.callFunction("readSapMaterialDocumentItemsByReferences", {
                                     documentReferences: JSON.stringify(batch)
-                                });
+                                }, "$direct");
                                 return Array.isArray(result) ? result : (result && (result.value || result.Items)) || [];
                             });
                             const refreshedSapRows = refreshedSapPages.flat();
@@ -565,7 +572,7 @@ sap.ui.define([
                             plant: "",
                             material: this.byId("sapMaterial").getValue().trim(),
                             movementType: ""
-                        });
+                        }, "$direct");
                         return Array.isArray(sapResult) ? sapResult : (sapResult && (sapResult.value || sapResult.Items)) || [];
                     } catch (sapError) {
                         console.warn("SAP material-document details could not be loaded", sapError);
@@ -581,12 +588,15 @@ sap.ui.define([
                 ]);
                 const sharedTransactionsPromise = (async () => {
                     try {
-                        const sharedResult = await this.callFunction("listSharedTransactionsForPeriod", { fromDate, toDate });
+                        const sharedResult = await this.callFunction(
+                            "listSharedTransactionsForPeriod", { fromDate, toDate }, "$direct"
+                        );
                         return Array.isArray(sharedResult)
                             ? sharedResult
                             : (sharedResult && (sharedResult.value || sharedResult.Items)) || [];
                     } catch (sharedError) {
                         console.warn("Shared Nursing transaction references could not be loaded", sharedError);
+                        warnings.push(this.getText("reportSharedTransactionsWarning"));
                         return [];
                     }
                 })();
@@ -1013,6 +1023,7 @@ sap.ui.define([
                     ServiceDate: appRow?.ServiceDate || (source === "Shared Nursing" ? sapRow.PostingDate || "" : ""),
                     Hospital: appRow?.Hospital || headerContext.Hospital || "",
                     Modality: appRow?.Modality || headerContext.Modality || "",
+                    Equipment: appRow?.Equipment || sapRow.Equipment || "",
                     ProcedureCode: appRow?.ProcedureCode || "",
                     RISMaterialCode: appRow?.RISMaterialCode || "",
                     RISQuantity: appRow?.RISQuantity,
@@ -1065,6 +1076,7 @@ sap.ui.define([
                     PostingDate: appRow.SAPPostingDate || appRow.ServiceDate,
                     Hospital: appRow.Hospital,
                     Modality: appRow.Modality,
+                    Equipment: appRow.Equipment || "",
                     ProcedureCode: appRow.ProcedureCode,
                     RISMaterialCode: appRow.RISMaterialCode,
                     RISQuantity: appRow.RISQuantity,
@@ -1621,6 +1633,7 @@ sap.ui.define([
                         MaterialDocumentHeaderText: row.MaterialDocumentHeaderText,
                         _items: new Map(),
                         _materials: new Set(),
+                        _scanTypes: new Map(),
                         _sources: new Set()
                     });
                 }
@@ -1629,6 +1642,11 @@ sap.ui.define([
                 const itemId = normalizedItem(row.MaterialDocumentItem);
                 if (itemId) {
                     document._items.set(itemId, Boolean(document._items.get(itemId) || row.SAPStatus === "Cancelled" || isCancelled(row.GoodsMovementIsCancelled)));
+                    const scanType = String(row.ScanType || "").trim();
+                    const description = String(row.ScanTypeDescription || "").trim();
+                    if (scanType && (description || !document._scanTypes.has(scanType))) {
+                        document._scanTypes.set(scanType, description);
+                    }
                 }
                 document._materials.add(row.Material);
             });
@@ -1641,6 +1659,8 @@ sap.ui.define([
                     ...document,
                     ItemCount: itemCount,
                     Materials: [...document._materials].filter(Boolean).join(", "),
+                    ScanTypes: [...document._scanTypes].map(([code, description]) =>
+                        formatter.scanType(code, { [code]: description })).join(", ") || "—",
                     Status: outcome,
                     Outcome: outcome,
                     SAPMaterialDocument: document.MaterialDocument,
@@ -1744,7 +1764,7 @@ sap.ui.define([
         onExport: async function () {
             const rows = this.getView().getModel("sapReport").getProperty("/ConsumptionSourceRows") || [];
             const headers = [
-                "Source", "Case ID", "Transaction", "Service Date", "Posting Date", "Hospital", "Modality", "Procedure Code", "RIS Material", "RIS Quantity", "RIS Unit", "Material", "Description",
+                "Source", "Case ID", "Transaction", "Service Date", "Posting Date", "Hospital", "Modality", "Equipment", "Procedure Code", "RIS Material", "RIS Quantity", "RIS Unit", "Material", "Description",
                 "Material Class", "SAP Product Type", "Nuclear Model", "Actual mCi", "mCi per Vial", "Calculated Vials", "Estimated Waste", "Quantity", "Unit",
                 "Plant", "Storage Location", "Movement Type", "Batch", "Batch Source / SLED", "Cost Center", "Profit Center",
                 "Application Status", "SAP Status", "SAP Document", "Created By in SAP", "Created Date in SAP", "Message", "Header Text"
@@ -1757,6 +1777,7 @@ sap.ui.define([
                 "Posting Date": row.PostingDate,
                 "Hospital": row.Hospital,
                 "Modality": row.Modality,
+                "Equipment": row.Equipment,
                 "Procedure Code": row.ProcedureCode,
                 "RIS Material": row.RISMaterialCode,
                 "RIS Quantity": row.RISQuantity,

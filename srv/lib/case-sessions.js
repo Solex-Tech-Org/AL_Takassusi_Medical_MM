@@ -5,7 +5,7 @@ const { getS4Api, NotConfiguredError } = require('../../common/integration/s4-ma
 const postingHistory = require('./case-posting-history');
 
 const E = () => cds.entities('aaml.mc');
-const OPEN = ['Received', 'Ready', 'Blocked', 'NeedsCorrection'];
+const OPEN = ['Received', 'Ready', 'Blocked', 'PostingBlocked', 'NeedsCorrection'];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const ID_CHUNK_SIZE = 500;
 const activeSessionCancellations = new Set();
@@ -126,6 +126,7 @@ async function cancellationSummary(session) {
 function summarizeDocumentStates(states) {
   const cancelled = states.filter(doc => doc.cancellation?.Status === 'Cancelled').length;
   const pending = states.filter(doc => !doc.cancellation || doc.cancellation.Status === 'Failed').length;
+  const uncertain = states.some(doc => doc.cancellation?.Status === 'Uncertain');
   const failed = states.filter(doc => ['Failed', 'Blocked', 'Uncertain'].includes(doc.cancellation?.Status)).length;
   let status = null;
   if (states.length && cancelled === states.length) status = 'Cancelled';
@@ -136,7 +137,8 @@ function summarizeDocumentStates(states) {
   return {
     documents: states,
     CancellableDocuments: pending,
-    CanCancel: pending > 0,
+    // An uncertain cancellation can only run the safe SAP reconciliation path.
+    CanCancel: pending > 0 || uncertain,
     Status: status
   };
 }
@@ -382,6 +384,54 @@ async function recordHeaderCaseItemCancellations(doc, originalItems, reversalIte
   }
 }
 
+/** Recover a header reversal that SAP completed before the app saved its references. */
+async function resolveExistingDocumentReversal(s4, doc, originalItems) {
+  if (typeof s4.listMaterialDocumentItems !== 'function' || !originalItems.length) return null;
+  const normalize = value => String(value || '').trim().replace(/^0+(?=\d)/, '');
+  const rows = await s4.listMaterialDocumentItems({
+    documentReferences: [{ MaterialDocument: doc.document, MaterialDocumentYear: doc.year }],
+    plant: '', material: '', movementType: ''
+  });
+  const references = new Map();
+  for (const original of originalItems) {
+    const originalItem = String(original.MaterialDocumentItem || '').trim();
+    const match = (rows || []).find(row =>
+      String(row.MaterialDocumentYear || '').trim() === String(doc.year).trim()
+      && normalize(row.MaterialDocument) === normalize(doc.document)
+      && normalize(row.MaterialDocumentItem) === normalize(originalItem)
+      && isCancelledSapItem(row.GoodsMovementIsCancelled));
+    if (!match || !match.ReversalDocument || !/^\d{4}$/.test(String(match.ReversalDocumentYear || '').trim())
+      || !match.ReversalDocumentItem || !match.ReversalPostingDate
+      || !/^\d{4}-\d{2}-\d{2}$/.test(String(match.PostingDate || ''))) return null;
+    references.set(originalItem, match);
+  }
+  if (references.size !== originalItems.length) return null;
+
+  const reversalKeys = new Set([...references.values()].map(row =>
+    `${String(row.ReversalDocumentYear).trim()}|${String(row.ReversalDocument).trim()}`));
+  if (reversalKeys.size !== 1) return null;
+  const [reversalYear, reversalDocument] = [...reversalKeys][0].split('|');
+  const reversalPostingDates = new Set([...references.values()].map(row => String(row.ReversalPostingDate).slice(0, 10)));
+  const originalPostingDates = new Set([...references.values()].map(row => String(row.PostingDate).slice(0, 10)));
+  if (reversalPostingDates.size !== 1 || originalPostingDates.size !== 1) return null;
+
+  const reversalItems = await s4.findDocumentItems(reversalDocument, reversalYear, doc.scenario, true);
+  if (!reversalItems.length || reversalItems.length !== originalItems.length) return null;
+  const reversalByNumber = new Map(reversalItems.map(item => [normalize(item.MaterialDocumentItem), item]));
+  for (const original of originalItems) {
+    const reference = references.get(String(original.MaterialDocumentItem || '').trim());
+    const reversal = reversalByNumber.get(normalize(reference?.ReversalDocumentItem));
+    if (!reversal || !cancellationItemMatches(original, reversal)) return null;
+  }
+
+  return {
+    reversalDocument, reversalYear,
+    reversalPostingDate: [...reversalPostingDates][0],
+    originalPostingDate: [...originalPostingDates][0],
+    reversalItems
+  };
+}
+
 /** Cancel each unique SAP document for a Case Consumption transaction at header level. */
 async function cancelSessionInternal(req) {
   const reject = (status, message) => req.reject(status, message);
@@ -399,9 +449,71 @@ async function cancelSessionInternal(req) {
   const summary = await cancellationSummary(session);
   await hydrateReversalPostingDates(summary.documents);
   if (!summary.documents.length) return reject(409, `Transaction ${session.SessionNo} has no SAP material documents available for cancellation.`);
+  const s4 = getS4Api();
+  const sessionCaseIds = new Set((await SELECT.from(E().ConsumptionRequests)
+    .columns('CaseId').where({ ServiceDate: { between: session.DateFrom, and: session.DateTo } }))
+    .map(row => String(row.CaseId || '').trim()).filter(Boolean));
+  let sourceSyncWarning = null;
+
+  // Reconcile uncertain records from SAP's original-to-reversal item links.
+  // This is read-only against SAP: never repeat a cancellation during recovery.
+  const reconciledPrimaryRequests = new Set();
+  for (const doc of summary.documents.filter(item => item.cancellation?.Status === 'Uncertain')) {
+    const record = doc.cancellation;
+    try {
+      const postingDate = await s4.getMaterialDocumentPostingDate(doc.document, doc.year, doc.scenario);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(postingDate || ''))) continue;
+      const originalItems = await s4.findDocumentItems(doc.document, doc.year, doc.scenario, true);
+      if (!originalItems.length || originalItems.some(item => !isCancelledSapItem(item.GoodsMovementIsCancelled))) continue;
+      assertDocumentBelongsToSession(doc, originalItems, sessionCaseIds);
+      const reversal = await resolveExistingDocumentReversal(s4, doc, originalItems);
+      if (!reversal || reversal.originalPostingDate !== String(postingDate).slice(0, 10)) continue;
+      if (doc.scope === 'Primary') {
+        await recordHeaderCaseItemCancellations(doc, originalItems, reversal.reversalItems,
+          postingDate, reversal.reversalDocument, reversal.reversalYear,
+          reversal.reversalPostingDate, reason || record.Reason);
+      }
+      const values = {
+        OriginalPostingDate: postingDate,
+        ReversalDocument: reversal.reversalDocument,
+        ReversalDocumentYear: reversal.reversalYear,
+        ReversalPostingDate: reversal.reversalPostingDate,
+        Status: 'Cancelled', Reason: reason || record.Reason || null,
+        Message: `Existing SAP reversal ${reversal.reversalDocument}/${reversal.reversalYear} was verified and synchronized; no duplicate cancellation was sent.`
+      };
+      await UPDATE(DocumentCancellations, record.ID).with(values);
+      doc.cancellation = { ...record, ...values };
+      try {
+        await synchronizeCancelledDocument(doc, record.ID, postingDate,
+          reversal.reversalDocument, reversal.reversalYear, reversal.reversalPostingDate);
+      } catch (syncError) {
+        sourceSyncWarning = `SAP shows this document cancelled, but local case status synchronization needs attention: ${String(syncError.message || syncError).slice(0, 350)}`;
+        await UPDATE(DocumentCancellations, record.ID).with({ Message: sourceSyncWarning });
+        doc.cancellation.Message = sourceSyncWarning;
+      }
+      if (doc.scope === 'Primary') for (const requestId of doc.requestIds) reconciledPrimaryRequests.add(requestId);
+    } catch (error) {
+      // Keep the uncertain record blocked when SAP cannot provide complete, matching references.
+      console.warn('[case-sessions] Could not reconcile uncertain SAP document cancellation', {
+        document: doc.document, year: doc.year, message: error.message || error
+      });
+    }
+  }
+
+  if (reconciledPrimaryRequests.size) {
+    try {
+      const consumption = require('./case-consumption');
+      const reopened = await consumption.reopenCancelledRows([...reconciledPrimaryRequests]);
+      if (reopened.length) await consumption.calculateRows(reopened);
+    } catch (error) {
+      sourceSyncWarning = `SAP cancellations succeeded, but case recalculation needs attention: ${String(error.message || error).slice(0, 300)}`;
+    }
+  }
+
   const candidates = summary.documents.filter(doc => !['Cancelled', 'Processing', 'Uncertain', 'Blocked'].includes(doc.cancellation?.Status));
   if (!candidates.length) {
-    const status = summary.Status || 'Cancellation Failed';
+    const finalSummary = summarizeDocumentStates(summary.documents);
+    const status = finalSummary.Status || 'Cancellation Failed';
     const blockedDetails = summary.documents
       .filter(doc => doc.cancellation && doc.cancellation.Status !== 'Cancelled')
       .map(doc => `${doc.document}/${doc.year}: ${doc.cancellation.Message || doc.cancellation.Status}`);
@@ -410,19 +522,15 @@ async function cancelSessionInternal(req) {
       TotalDocuments: summary.documents.length,
       CancelledDocuments: summary.documents.filter(doc => doc.cancellation?.Status === 'Cancelled').length,
       FailedDocuments: summary.documents.filter(doc => ['Failed', 'Blocked', 'Uncertain'].includes(doc.cancellation?.Status)).length,
-      Message: status === 'Cancelled'
+      Message: (status === 'Cancelled'
         ? `All SAP material documents for ${session.SessionNo} were already cancelled. No SAP cancellation was repeated.`
-        : `No safe retry is available for ${session.SessionNo}. Check SAP before proceeding. ${blockedDetails.join(' | ')}`.slice(0, 5000)
+        : `No safe retry is available for ${session.SessionNo}. Check SAP before proceeding. ${blockedDetails.join(' | ')}`)
+        .concat(sourceSyncWarning || '').slice(0, 5000)
     };
   }
 
-  const s4 = getS4Api();
-  const sessionCaseIds = new Set((await SELECT.from(E().ConsumptionRequests)
-    .columns('CaseId').where({ ServiceDate: { between: session.DateFrom, and: session.DateTo } }))
-    .map(row => String(row.CaseId || '').trim()).filter(Boolean));
   const allRecords = await SELECT.from(DocumentCancellations);
   const recordsByKey = new Map(allRecords.map(record => [documentKey(record.OriginalDocument, record.OriginalDocumentYear), record]));
-  let sourceSyncWarning = null;
 
   for (const doc of candidates) {
     let postingDate = null;

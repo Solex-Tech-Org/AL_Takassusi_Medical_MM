@@ -24,7 +24,8 @@ function casePrimary(row, lines, mv) {
         Items: lines.map((l, i) => ({
             MaterialDocumentLine: i + 1, GoodsMovementType: mv.GoodsMovementType, Material: row.Material,
             Plant: row.Plant, StorageLocation: row.StorageLocation, Quantity: l.quantity, EntryUnit: l.unit, Batch: l.batch, BatchSource: l.batchSource,
-            CaseId: row.CaseId, Hospital: row.Hospital, Modality: row.Modality
+            CaseId: row.CaseId, Hospital: row.Hospital, Modality: row.Modality,
+            Equipment: row.Equipment ?? '', ScanType: row.ScanType
         }))
     };
 }
@@ -53,15 +54,17 @@ function dailyPrimary(serviceDate, items, key, scenario = 'NuclearConsumption', 
 }
 
 function wastePosting(close, allocs, mv, key, postingDate) {
+    const scopeSuffix = close.DailyGroupKey && close.DailyGroupKey !== close.ServiceDate
+        ? `-${idempotencyKey([close.DailyGroupKey]).slice(0, 10)}` : '';
     return {
         ...baseHeader({
-            text: `AAML NM Waste ${close.ServiceDate}`, externalId: `AAML-WASTE-${close.ServiceDate}-v${close.Version}`, key,
+            text: `AAML NM Waste ${close.ServiceDate}`, externalId: `AAML-WASTE-${close.ServiceDate}${scopeSuffix}-v${close.Version}`, key,
             correlationId: close.ID, scenario: 'NuclearWaste', category: 'NMWaste', postingDate, documentDate: postingDate,
             serviceDate: close.ServiceDate, goodsMovementCode: mv.GoodsMovementCode
         }),
         DailyCloseId: close.ID, DailyGroupKey: close.DailyGroupKey,
         Items: allocs.map((a, i) => ({
-            MaterialDocumentLine: i + 1, GoodsMovementType: mv.GoodsMovementType, Material: a.Material,
+            MaterialDocumentLine: (i + 1) * 10, GoodsMovementType: mv.GoodsMovementType, Material: a.Material,
             Plant: a.Plant, StorageLocation: a.StorageLocation, Quantity: a.WasteVials, EntryUnit: 'VIL', Batch: a.Batch,
             CaseId: a.CaseId, Hospital: a.Hospital_Code ?? a.Hospital, Modality: a.Modality_Code ?? a.Modality,
             PrimaryDocumentReference: a.PrimaryDocumentReference, AllocationShare: a.AllocationShare

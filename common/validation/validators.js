@@ -2,6 +2,16 @@
 /** Validation rules (FSD 7.1). Each returns an array of { code, message } (empty = accepted). */
 const issue = (code, message) => ({ code, message });
 
+const equipment = value => {
+    const number = String(value ?? '').trim();
+    if (!number) return [];
+    if (!/^[0-9]+$/.test(number))
+        return [issue('EQUIPMENT_INVALID', 'Equipment must contain digits only. Use the SAP equipment number.')];
+    if (number.length > 40)
+        return [issue('EQUIPMENT_TOO_LONG', 'Equipment must not exceed 40 characters.')];
+    return [];
+};
+
 const waitingRow = row => {
     const out = [];
     if (['Posted', 'Reversed'].includes(row.Status)) out.push(issue('ALREADY_POSTED', 'Row is already posted/reversed'));
@@ -63,6 +73,6 @@ const sharedStock = (available, requested) => {
 const msg = list => list.map(i => i.message).join('; ');
 
 module.exports = {
-    waitingRow, classification, normalQuantity, nuclearActivity, liquidBatch, powderBatch, batchAllocation,
+    equipment, waitingRow, classification, normalQuantity, nuclearActivity, liquidBatch, powderBatch, batchAllocation,
     movementType, location, costCenter, sharedMaterial, sharedItem, sharedStock, msg
 };

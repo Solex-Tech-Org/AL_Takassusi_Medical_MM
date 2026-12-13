@@ -10,7 +10,7 @@
   "devDependencies": {
     "@cap-js/sqlite": "^3",
     "@sap/cds-dk": "^10",
-    "sass": "^1.108.2"
+    "sass": "^1.109.0"
   },
   "scripts": {
     "start": "cds-serve",

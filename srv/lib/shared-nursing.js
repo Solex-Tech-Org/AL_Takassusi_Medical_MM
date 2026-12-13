@@ -537,7 +537,8 @@ async function transactionDetail(ID) {
 async function listTransactions({ fromDate, toDate } = {}) {
   const headsQuery = SELECT.from(E().SharedConsumptions);
   if (fromDate && toDate) {
-    headsQuery.where({ PostingDate: { '>=': fromDate, '<=': toDate } });
+    headsQuery.where({ PostingDate: { '>=': fromDate } })
+      .and({ PostingDate: { '<=': toDate } });
   }
   const heads = await headsQuery.orderBy('createdAt desc');
   if (!heads.length) return [];

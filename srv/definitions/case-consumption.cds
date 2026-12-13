@@ -7,6 +7,8 @@ extend service MaterialConsumptionService {
             ID,
             CaseId,
             ProcedureCode,
+            Equipment,
+            ScanType,
             ServiceDate,
             Hospital.Code as Hospital,
             Modality.Code as Modality,
@@ -38,11 +40,14 @@ extend service MaterialConsumptionService {
             virtual null as PostingHistoryTooltip : String(8000),
             virtual null as PostingHistoryData : LargeString,
             BatchAllocations,
-            PostingHistory
+            PostingHistory,
+            virtual null as WasteDocument : String(4000),
+            virtual null as WasteStatus : String(30),
+            virtual null as AllocatedWaste : Decimal(15, 3)
         }
         where
             Status in (
-                'Received', 'Ready', 'Blocked', 'NeedsCorrection', 'Error', 'Posted', 'Reversed'
+                'Received', 'Ready', 'Blocked', 'PostingBlocked', 'NeedsCorrection', 'Error', 'Posted', 'Reversed'
             );
 
     @readonly
@@ -56,6 +61,8 @@ extend service MaterialConsumptionService {
         CaseId          : String;
         SourceRecordId  : String;
         ProcedureCode   : String;
+        Equipment       : String(40);
+        ScanType        : String(40);
         Material        : String;
         RISMaterialCode : String;
         ServiceDate     : Date;
@@ -107,6 +114,8 @@ extend service MaterialConsumptionService {
     action receiveFromRis(rows: many RisRow)                                      returns many RowResult;
     action importCaseConsumption(dateFrom: Date, dateTo: Date, rows: many RisRow) returns CaseImportResult;
     action calculateNuclear(ids: many UUID)                                       returns many RowResult;
+    action blockCasePosting(ID: UUID)                                             returns RowResult;
+    action unblockCasePosting(ID: UUID)                                           returns RowResult;
     action postSelected(ids: many UUID)                                           returns many RowResult;
     action cancelCaseItems(ids: many UUID, reason: String(255))                   returns many CaseItemCancellationResult;
     action refreshSapDocumentItems()                                              returns many RowResult;

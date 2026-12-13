@@ -14,6 +14,7 @@ const SERVICES = {
     costCenterLookup: 'AAML_CostCenterLookupApi'
 };
 class NotConfiguredError extends Error { }
+class PostingPeriodStockUnavailableError extends Error { }
 const cfg = () => cds.env.aaml?.s4 || {};
 const validFieldName = value => /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(value || '').trim());
 const escapeOData = value => String(value ?? '').replace(/'/g, "''");
@@ -230,7 +231,22 @@ function eligibleBatch(batch, plantBatch, stock, serviceDate) {
 }
 
 class RemoteS4MaterialApi {
-    async _stockRows({ material, plant, storageLocation }) {
+    async _stockRows({ material, plant, storageLocation, casePostingDate }) {
+        // SAP checks both balances when posting into the previous MM period.
+        const postingDate = dateOnly(casePostingDate);
+        const periodStockPath = String(cfg().postingPeriodStockPath || '').trim();
+        let historical = null;
+        if (postingDate && periodStockPath) {
+            const periodStart = String(cfg().currentPostingPeriodStart || `${new Date().toISOString().slice(0, 7)}-01`);
+            const periodStartDate = new Date(`${periodStart}T00:00:00.000Z`);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(periodStart) || Number.isNaN(periodStartDate.getTime())
+                || dateOnly(periodStartDate) !== periodStart) {
+                throw new PostingPeriodStockUnavailableError('Configure currentPostingPeriodStart as a valid YYYY-MM-DD date.');
+            }
+            if (postingDate < periodStart) {
+                historical = await this._postingPeriodStock({ material, plant, storageLocation, postingDate }, periodStockPath);
+            }
+        }
         const filter = [
             `Material eq '${escapeOData(material)}'`,
             `Plant eq '${escapeOData(plant)}'`,
@@ -239,10 +255,55 @@ class RemoteS4MaterialApi {
         ].join(' and ');
         const rows = await remoteRows(SERVICES.stock,
             `/A_MatlStkInAcctMod?$filter=${encodeURIComponent(filter)}&$select=Material,Plant,StorageLocation,Batch,InventoryStockType,InventorySpecialStockType,MatlWrhsStkQtyInMatlBaseUnit&$format=json`);
-        return unrestricted(rows);
+        const current = unrestricted(rows);
+        if (!historical) return current;
+
+        const byBatch = new Map();
+        for (const row of current) {
+            const batch = String(row.Batch || '').trim();
+            const rawQuantity = row.MatlWrhsStkQtyInMatlBaseUnit;
+            const quantity = Number(rawQuantity);
+            if (rawQuantity == null || String(rawQuantity).trim() === '' || !Number.isFinite(quantity)) {
+                throw new PostingPeriodStockUnavailableError(`Current SAP stock has an invalid quantity for ${material}/${batch}.`);
+            }
+            const item = byBatch.get(batch) || { ...row, Batch: batch, MatlWrhsStkQtyInMatlBaseUnit: 0 };
+            item.MatlWrhsStkQtyInMatlBaseUnit += quantity;
+            byBatch.set(batch, item);
+        }
+        return [...byBatch].map(([batch, row]) => ({ ...row,
+            MatlWrhsStkQtyInMatlBaseUnit: Math.max(0, Math.min(row.MatlWrhsStkQtyInMatlBaseUnit, historical.get(batch) ?? 0))
+        }));
     }
 
-    async _listBatchStock({ material, plant, storageLocation, serviceDate, batch: debugBatch }, includeZero = false) {
+    async _postingPeriodStock({ material, plant, storageLocation, postingDate }, path) {
+        if (!/^\/[a-zA-Z0-9_./-]+$/.test(path) || path.startsWith('//') || path.split('/').includes('..')) {
+            throw new PostingPeriodStockUnavailableError(`SAP stock for posting date ${postingDate} cannot be verified. Configure postingPeriodStockPath.`);
+        }
+        const query = new URLSearchParams({ material, plant, storageLocation, postingDate });
+        let data;
+        try {
+            const api = await cds.connect.to(SERVICES.posting);
+            data = await api.send('GET', `${path}?${query}`, undefined, { accept: 'application/json' });
+        } catch (error) {
+            log.warn('Could not read SAP posting-period stock', { material, plant, storageLocation, postingDate, message: error.message });
+        }
+        if (data?.postingDate !== postingDate || !Array.isArray(data.items)) {
+            throw new PostingPeriodStockUnavailableError(`SAP stock for posting date ${postingDate} could not be verified.`);
+        }
+        const stock = new Map();
+        for (const item of data.items) {
+            const batch = typeof item?.batch === 'string' ? item.batch.trim() : null;
+            const quantity = item?.unrestrictedQuantity;
+            if (batch === null || stock.has(batch) || !['number', 'string'].includes(typeof quantity)
+                || String(quantity).trim() === '' || !Number.isFinite(Number(quantity)) || Number(quantity) < 0) {
+                throw new PostingPeriodStockUnavailableError(`SAP returned invalid or duplicate batch stock for ${postingDate}.`);
+            }
+            stock.set(batch, Number(quantity));
+        }
+        return stock;
+    }
+
+    async _listBatchStock({ material, plant, storageLocation, serviceDate, casePostingDate, batch: debugBatch }, includeZero = false) {
         const batchFilter = `Material eq '${escapeOData(material)}'`;
         const plantFilter = `Material eq '${escapeOData(material)}' and Plant eq '${escapeOData(plant)}'`;
         const [batchRows, plantRows, stockRows] = await Promise.all([
@@ -250,7 +311,7 @@ class RemoteS4MaterialApi {
                 `/Batch?$filter=${encodeURIComponent(batchFilter)}&$select=Material,Batch,ShelfLifeExpirationDate,MatlBatchAvailabilityDate,MatlBatchIsInRstrcdUseStock,BatchIsMarkedForDeletion&$format=json`),
             remoteRows(SERVICES.batch,
                 `/BatchPlant?$filter=${encodeURIComponent(plantFilter)}&$select=Material,Batch,Plant&$format=json`),
-            this._stockRows({ material, plant, storageLocation })
+            this._stockRows({ material, plant, storageLocation, casePostingDate })
         ]);
         const batches = new Map(batchRows.map(row => [String(row.Batch), row]));
         const plantBatches = new Map(plantRows.map(row => [String(row.Batch), row]));
@@ -807,7 +868,7 @@ class RemoteS4MaterialApi {
         };
     }
 
-    async listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType, documentReferences }) {
+    async listMaterialDocumentItems({ fromDate, toDate, plant, material, movementType, documentReferences, includeScanType }) {
         const config = cfg();
         const itemPath = String(config.materialDocumentItemsPath || '/A_MaterialDocumentItem').trim();
         const headerPath = String(config.materialDocumentHeaderPath || config.goodsReceiptHeaderPath || '/A_MaterialDocumentHeader').trim();
@@ -874,24 +935,34 @@ class RemoteS4MaterialApi {
         ];
         if (validFieldName(caseIdField)) itemFields.push(caseIdField);
         const fields = itemFields.join(',');
+        const fieldsWithScanType = `${fields},YY1_ScanType_MMI,YY1_ScanType_MMIT`;
         const allRows = [];
         const documentChunkSize = 25;
         const documentChunks = [];
         for (let offset = 0; offset < documentKeys.length; offset += documentChunkSize) {
             documentChunks.push(documentKeys.slice(offset, offset + documentChunkSize));
         }
-        const itemRowsByChunk = await mapWithConcurrency(documentChunks, 3, keys => {
+        const itemRowsByChunk = await mapWithConcurrency(documentChunks, 3, async keys => {
             const documentFilter = keys.map(key => {
                 const [year, document] = key.split('|');
                 return `(MaterialDocumentYear eq '${escapeOData(year)}' and MaterialDocument eq '${escapeOData(document)}')`;
             }).join(' or ');
             const filter = [`(${documentFilter})`, ...itemFilters].join(' and ');
-            return remoteRowsPaged(api, itemPath, {
+            const options = {
                 filter,
-                select: fields,
+                select: includeScanType ? fieldsWithScanType : fields,
                 orderBy: 'MaterialDocumentYear desc,MaterialDocument desc,MaterialDocumentItem',
                 inlineCount: false
-            });
+            };
+            try {
+                return await remoteRowsPaged(api, itemPath, options);
+            } catch (error) {
+                // Preserve the document list on SAP tenants where the extension is unpublished.
+                const statuses = [error.reason?.response?.status, error.response?.status,
+                    error.reason?.statusCode, error.statusCode, error.status, error.code];
+                if (!includeScanType || !statuses.some(status => Number(status) === 400)) throw error;
+                return remoteRowsPaged(api, itemPath, { ...options, select: fields });
+            }
         });
         itemRowsByChunk.forEach(rows => allRows.push(...rows));
 
@@ -1024,6 +1095,10 @@ class RemoteS4MaterialApi {
                 MaterialDescription: product.MaterialDescription || '',
                 ProductType: product.ProductType || '',
                 CaseId: validFieldName(caseIdField) ? String(row[caseIdField] || '') : '',
+                ...(includeScanType && {
+                    ScanType: String(row.YY1_ScanType_MMI || ''),
+                    ScanTypeDescription: String(row.YY1_ScanType_MMIT || '')
+                }),
                 Plant: String(row.Plant || ''),
                 StorageLocation: String(row.StorageLocation || ''),
                 GoodsMovementType: String(row.GoodsMovementType || ''),
@@ -1265,4 +1340,4 @@ class ConfiguredS4MaterialApi {
 let instance;
 const getS4Api = () => instance || (instance = new ConfiguredS4MaterialApi());
 
-module.exports = { getS4Api, NotConfiguredError, getRemotePostingConfigIssues };
+module.exports = { getS4Api, NotConfiguredError, PostingPeriodStockUnavailableError, getRemotePostingConfigIssues };

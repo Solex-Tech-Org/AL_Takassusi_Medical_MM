@@ -3909,6 +3909,7 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     .sapMBtnInner {
         gap: .35rem;
         padding-inline: .6rem !important;
+        border: 1px solid #b91c1c !important;
         border-radius: 999px !important;
     }
 
@@ -4468,13 +4469,13 @@ $fit-cols: 3.6, 5.8, 6.1, 8.8, 5.2, 7.4, 4.6, 5.6, 9.3, 5.4, 5.2, 5.2, 4.7, 7.4,
     }
 }
 
-// Case transaction statuses can be longer than the compact badges used by other tables.
+// Size all case transaction badges to fit the longest status label.
 .app-page .aamlSessionStatus.aamlStatus.aamlStatus.aamlStatus.aamlStatus.sapMObjStatus {
     flex: 0 0 auto !important;
     display: inline-flex !important;
-    width: max-content !important;
-    min-width: 6.5rem !important;
-    max-width: none !important;
+    width: 10rem !important;
+    min-width: 10rem !important;
+    max-width: 10rem !important;
     padding-inline: .7rem !important;
     white-space: nowrap !important;
 
@@ -5584,3 +5585,258 @@ $src-sel: '.app-page .aamlErrorSourceSelector.aamlErrorSourceSelector';
     color: inherit !important;
 }
 
+.app-page .aamlTable .aamlStatus.aamlStatus.sapMObjStatus.aamlCaseRowStatus {
+    width: 8.5rem !important;
+    min-width: 8.5rem !important;
+    max-width: 8.5rem !important;
+    height: 1.75rem !important;
+}
+
+.app-page .aamlTable .aamlCaseActionButton.sapMBtn:not(.sapMBtnDisabled) {
+    &:focus:not(:focus-visible),
+    &:focus:not(:focus-visible) .sapMBtnInner,
+    &:focus:not(:focus-visible) .sapMBtnFocusDomRef {
+        outline: none !important;
+        box-shadow: none !important;
+    }
+
+    &:focus::before,
+    &:focus::after,
+    &:focus .sapMBtnInner::before,
+    &:focus .sapMBtnInner::after,
+    &:focus .sapMBtnFocusDomRef::before,
+    &:focus .sapMBtnFocusDomRef::after {
+        outline: none !important;
+        border: 0 !important;
+        box-shadow: none !important;
+    }
+
+    &:focus-visible .sapMBtnInner {
+        outline: 2px solid #0a6ed1 !important;
+        outline-offset: 2px;
+        border-radius: .375rem;
+    }
+}
+
+// Excel actions in the Case Consumption transaction toolbar.
+.app-page .aamlCreateBar .aamlFilterActions .aamlBtn.aamlExcelButton.sapMBtn {
+    height: $field-h !important;
+    min-height: $field-h !important;
+
+    .sapMBtnInner {
+        box-sizing: border-box;
+        height: 100% !important;
+        border: 1px solid $primary !important;
+        border-radius: $ctl-radius !important;
+        background: $bg-card !important;
+        color: $primary !important;
+    }
+
+    &:not(.sapMBtnDisabled):hover .sapMBtnInner,
+    &:not(.sapMBtnDisabled) .sapMBtnInner.sapMBtnHoverable:hover {
+        background: rgba($primary, .08) !important;
+    }
+
+    &:not(.sapMBtnDisabled):active .sapMBtnInner,
+    &:not(.sapMBtnDisabled) .sapMBtnInner.sapMBtnActive {
+        background: rgba($primary, .15) !important;
+        border-color: $primary-dark !important;
+    }
+
+    &:focus-visible .sapMBtnInner {
+        outline: 2px solid rgba($primary, .5) !important;
+        outline-offset: 2px !important;
+    }
+}
+// Transaction identifier in the previous transactions table.
+.app-page .aamlTable .aamlSessionIdText.sapMText {
+    text-align: center !important;
+    font-weight: 700 !important;
+    color: $primary !important;
+}
+
+// ============================================================
+// 50c. Review Excel import: إصلاح الكارت والخانات (بدون grid)
+// ============================================================
+.aamlImportDialog {
+
+    // كل المحتوى ياخد العرض كله
+    .aamlImportBody {
+        display: flex;
+        flex-direction: column;
+        gap: 1.1rem;
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    // UI5 بيلف العناصر في sapMFlexItem: لازم ياخدوا العرض كله
+    .sapMFlexItem {
+        min-width: 0;
+    }
+
+    .aamlImportBody > .sapMFlexItem {
+        width: 100%;
+    }
+
+    // ---------- كارت الملف ----------
+    .aamlImportFileCard {
+        display: flex !important;
+        align-items: center !important;
+        gap: 1rem !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        padding: 1rem 1.25rem !important;
+        border: 1px solid #d5e5f5 !important;
+        border-radius: .6rem !important;
+        background: #f5f9fd !important;
+    }
+
+    .aamlImportFileIcon {
+        flex: 0 0 2.75rem !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: 2.75rem !important;
+        height: 2.75rem !important;
+        padding: .45rem !important;
+        box-sizing: border-box !important;
+        border-radius: .5rem !important;
+        background: #16a34a !important;
+        color: #fff !important;
+        font-size: 1.35rem !important;
+    }
+
+    .aamlImportFileInfo {
+        display: flex;
+        flex-direction: column;
+        gap: .25rem;
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .aamlImportFileName.sapMText {
+        color: #1d334a !important;
+        font-size: 1rem !important;
+        font-weight: 700 !important;
+        overflow-wrap: anywhere;
+    }
+
+    .aamlImportSummary.sapMText {
+        color: #4b5b6d !important;
+        font-size: .875rem !important;
+        line-height: 1.5 !important;
+    }
+
+    // ---------- الفترة: خانتين جنب بعض بنفس العرض ----------
+    .aamlImportPeriod {
+        display: flex !important;
+        flex-wrap: nowrap;
+        gap: 1.25rem !important;
+        width: 100% !important;
+    }
+
+    .aamlImportPeriod > .sapMFlexItem {
+        flex: 1 1 0 !important;
+        width: auto !important;
+        min-width: 0 !important;
+    }
+
+    .aamlImportField {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .aamlImportField .sapMLabel {
+        display: block;
+        margin-bottom: .4rem;
+        color: #374151;
+        font-size: .72rem;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+
+    .aamlImportField .sapMInputBase,
+    .aamlImportField .sapMInput {
+        width: 100% !important;
+        margin: 0 !important;
+    }
+
+    // ---------- الـ MessageStrip على العرض كله ----------
+    .aamlImportHint {
+        width: 100% !important;
+        box-sizing: border-box;
+    }
+
+    // ---------- الشاشات الضيقة: الخانتين تحت بعض ----------
+    @media (max-width: 40rem) {
+        .aamlImportPeriod {
+            flex-direction: column !important;
+            gap: .85rem !important;
+        }
+    }
+}
+// ============================================================
+// 50d. Review Excel import: المسافات الجانبية + الخانات مش ملزقة في الحافة
+// ============================================================
+.aamlImportDialog {
+
+    // الـ scroll container: مسافة جانبية ثابتة من الطرفين
+    .sapMDialogScrollCont {
+        padding: 1.25rem 1.5rem !important;
+        box-sizing: border-box !important;
+    }
+
+    // الجسم نفسه: عرض كامل جوه المسافة، من غير أي margin/padding إضافي
+    .aamlImportBody {
+        width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-sizing: border-box !important;
+    }
+
+    // الخانتين: كل واحدة ياخد نص المساحة بالظبط، ومن غير ما يتقصوا
+    .aamlImportPeriod {
+        width: 100% !important;
+        box-sizing: border-box !important;
+        margin: 0 !important;
+        gap: 1.25rem !important;
+    }
+
+    .aamlImportPeriod > .sapMFlexItem {
+        flex: 1 1 0 !important;
+        min-width: 0 !important;
+        max-width: calc(50% - .625rem) !important;
+        box-sizing: border-box !important;
+    }
+
+    // الـ DatePicker نفسه يملا الـ item بالكامل
+    .aamlImportField,
+    .aamlImportField .sapMInputBase,
+    .aamlImportField .sapMInput {
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    // الـ MessageStrip والكارت: نفس العرض بالظبط
+    .aamlImportHint,
+    .aamlImportFileCard {
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    // لما يقع في الموبايل: الخانتين تحت بعض وتاخد العرض كله
+    @media (max-width: 40rem) {
+        .aamlImportPeriod {
+            flex-direction: column !important;
+        }
+
+        .aamlImportPeriod > .sapMFlexItem {
+            max-width: 100% !important;
+        }
+    }
+}

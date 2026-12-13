@@ -97,6 +97,8 @@ sap.ui.define([
                 modality: ["modality"],
                 risMaterialCode: ["rismaterialcode", "rismaterial", "materialcode", "material"],
                 procedureCode: ["procedurecode"],
+                equipment: ["equipment", "equipmentid", "equipmentnumber", "equipmentno"],
+                scanType: ["scantype"],
                 quantity: ["quantity", "qty"],
                 entryUnit: ["entryunit", "unit", "buom"],
                 actualMci: ["actualmci", "mci"]
@@ -177,6 +179,8 @@ sap.ui.define([
                     Modality: text(cell(values, "modality")),
                     RISMaterialCode: text(cell(values, "risMaterialCode")) || null,
                     ProcedureCode: text(cell(values, "procedureCode")) || null,
+                    Equipment: text(cell(values, "equipment")) || null,
+                    ScanType: text(cell(values, "scanType")) || null,
                     Quantity: number(cell(values, "quantity")),
                     EntryUnit: text(cell(values, "entryUnit")) || null,
                     ActualMci: number(cell(values, "actualMci"))
@@ -212,10 +216,10 @@ sap.ui.define([
                 });
                 this.byId("importDialog").close();
                 this._pendingImport = null;
+                // Refresh the previous-transactions table after the import action
+                // commits so the newly created transaction is available to open.
+                await this._loadSessions();
                 MessageToast.show(this.getText("importSuccess", [result.ImportedCount, result.DuplicateCount, result.ReadyCount, result.BlockedCount]));
-                if (result.ID) {
-                    this.getOwnerComponent().getRouter().navTo("caseConsumption", { id: result.ID });
-                }
             } catch (e) {
                 this.showError(e);
             } finally {
@@ -239,13 +243,13 @@ sap.ui.define([
                 const sessions = await this._readAll(model, "/CaseSessions",
                     "ID,SessionNo,DateFrom,DateTo,createdAt,TotalCases,PostedCases,RemainingCases,SessionStatus");
                 const cases = await this._readAll(model, "/ConsumptionTechnical",
-                    "CaseId,ProcedureCode,RISMaterialCode,ServiceDate,Material,MaterialDescription,MaterialClass,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem",
+                    "CaseId,ProcedureCode,Equipment,ScanType,RISMaterialCode,ServiceDate,Material,MaterialDescription,MaterialClass,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem",
                     { $expand: "Hospital($select=Code),Modality($select=Code),BatchAllocations($select=Sequence,SAPMaterialDocumentItem,IsCurrent)" });
                 if (!sessions.length && !cases.length) { return MessageToast.show(this.getText("exportNoData")); }
 
                 const sessionForDate = date => sessions.find(session => date >= session.DateFrom && date <= session.DateTo);
                 const caseHeaders = [
-                    "Transaction ID", "Case ID", "Service Date", "Hospital", "Modality", "Material", "RIS Material Code", "Procedure Code",
+                    "Transaction ID", "Case ID", "Service Date", "Hospital", "Modality", "Equipment", "Scan Type", "Material", "RIS Material Code", "Procedure Code",
                     "Material Description", "Material Class", "Quantity", "Entry Unit", "Actual mCi", "Posting Quantity", "Posting Unit",
                     "Maximum mCi per Vial", "Calculated Vials", "Batch", "Batch Details", "Estimated Waste", "Plant", "Storage Location",
                     "Status", "Message", "SAP Material Document", "SAP Document Year", "SAP Document Item"
@@ -258,6 +262,8 @@ sap.ui.define([
                         "Service Date": row.ServiceDate,
                         "Hospital": row.Hospital?.Code || row.Hospital_Code || "",
                         "Modality": row.Modality?.Code || row.Modality_Code || "",
+                        "Equipment": row.Equipment,
+                        "Scan Type": row.ScanType,
                         "Material": row.Material,
                         "RIS Material Code": row.RISMaterialCode,
                         "Procedure Code": row.ProcedureCode,
@@ -385,7 +391,10 @@ sap.ui.define([
         onCancelSession: function (oEvent) {
             const session = oEvent.getSource().getBindingContext("view").getObject();
             if (!session.CanCancel || this._cancellingSessionId) { return; }
-            const action = this.getText("cancelSessionAction");
+            const isReconciliation = session.SessionStatus === "Cancellation Uncertain";
+            const needsCancellation = Number(session.CancellableDocuments || 0) > 0;
+            const action = this.getText(isReconciliation ? "reconcileSessionAction" : "cancelSessionAction");
+            const title = this.getText(isReconciliation ? "reconcileSessionTitle" : "cancelSessionTitle");
             const textOrFallback = (key, fallback, args) => {
                 const value = this.getText(key, args);
                 return value === key ? fallback : value;
@@ -394,21 +403,24 @@ sap.ui.define([
                 placeholder: textOrFallback("cancelReasonPlaceholder", "Reason (optional)") });
             const confirmButton = new Button({ text: action, type: "Emphasized",
                 press: () => {
-                    const reason = reasonInput.getValue().trim();
+                    const reason = !isReconciliation || needsCancellation ? reasonInput.getValue().trim() : "";
                     dialog.close();
                     this._cancelSession(session, reason);
                 } });
-            const dialog = new Dialog({
-                title: this.getText("cancelSessionTitle"),
-                type: "Message",
-                content: [
-                    new Text({ text: this.getText("confirmCancelSession", [
-                        session.SessionNo, session.CancellableDocuments || 0
-                    ]) }),
+            const dialogContent = [new Text({ text: isReconciliation
+                ? this.getText("confirmReconcileSession", [session.SessionNo, session.CancellableDocuments || 0])
+                : this.getText("confirmCancelSession", [session.SessionNo, session.CancellableDocuments || 0]) })];
+            if (!isReconciliation || needsCancellation) {
+                dialogContent.push(
                     new Label({ text: textOrFallback("cancelReasonPrompt",
                         "Cancellation reason (optional). If entered, it will be saved in the Reversals report."), labelFor: reasonInput }),
                     reasonInput
-                ],
+                );
+            }
+            const dialog = new Dialog({
+                title,
+                type: "Message",
+                content: dialogContent,
                 beginButton: confirmButton,
                 endButton: new Button({ text: this.getText("cancel"), press: () => dialog.close() }),
                 afterClose: () => dialog.destroy()

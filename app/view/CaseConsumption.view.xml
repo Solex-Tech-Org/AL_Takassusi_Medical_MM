@@ -45,6 +45,7 @@
                 <core:Item key="Ready" text="{i18n>statusReady}" />
                 <core:Item key="Posted" text="{i18n>statusPosted}" />
                 <core:Item key="Blocked" text="{i18n>statusBlocked}" />
+                <core:Item key="PostingBlocked" text="{i18n>statusPostingBlocked}" />
                 <core:Item key="NeedsCorrection" text="{i18n>statusNeedsCorrection}" />
               </Select>
             </VBox>
@@ -71,7 +72,7 @@
             <Table id="caseTable" class="aamlTable" mode="MultiSelect" fixedLayout="false" showSeparators="Inner" growing="true" growingThreshold="50" noDataText="{i18n>noDataPeriod}" selectionChange=".onSelectionChange" updateFinished=".onTableUpdated" items="{
                 path: '/CaseConsumption',
                 parameters: {
-                  $select: 'ID,CaseId,ProcedureCode,RISMaterialCode,ServiceDate,Hospital,Modality,Material,MaterialDescription,MaterialClass,SAPProductType,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,BatchExpiryDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem,PostingVersion,PostingHistoryDisplay,PostingHistoryTooltip,PostingHistoryData'
+                  $select: 'ID,CaseId,ProcedureCode,Equipment,ScanType,RISMaterialCode,ServiceDate,Hospital,Modality,Material,MaterialDescription,MaterialClass,SAPProductType,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,BatchExpiryDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem,PostingVersion,PostingHistoryDisplay,PostingHistoryTooltip,PostingHistoryData,WasteDocument,WasteStatus,AllocatedWaste'
                 },
                 sorter: [
                   { path: 'ServiceDate', descending: true },
@@ -87,6 +88,12 @@
                 </Column>
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colHospMod}" />
+                </Column>
+                <Column hAlign="Center" styleClass="aamlColCenter">
+                  <Text text="{i18n>colScanType}" />
+                </Column>
+                <Column hAlign="Center" styleClass="aamlColCenter">
+                  <Text text="{i18n>colEquipment}" />
                 </Column>
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colMaterial}" />
@@ -124,11 +131,20 @@
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colWaste}" />
                 </Column>
-                <Column hAlign="Center" width="10rem">
+                <Column hAlign="Center" styleClass="aamlColCenter" width="14rem">
+                  <Text text="{i18n>colWasteDocument}" />
+                </Column>
+                <Column hAlign="Center" styleClass="aamlColCenter" width="9rem">
+                  <Text text="{i18n>colAllocatedWaste}" />
+                </Column>
+                <Column hAlign="Center" styleClass="aamlColCenter" width="10rem">
                   <Text text="SAP Document History" />
                 </Column>
-                <Column hAlign="Center" styleClass="aamlColCenter" width="7.5rem">
+                <Column hAlign="Center" styleClass="aamlColCenter" width="9rem">
                   <Text text="{i18n>colStatus}" />
+                </Column>
+                <Column hAlign="Center" styleClass="aamlColCenter">
+                  <Text text="{i18n>colPostingControl}" />
                 </Column>
                 <Column hAlign="Center" styleClass="aamlColCenter">
                   <Text text="{i18n>colMessage}" />
@@ -140,6 +156,8 @@
                     <Text text="{CaseId}" />
                     <Text text="{ServiceDate}" />
                     <Text text="{parts: [{path: 'Hospital'}, {path: 'Modality'}, {path: 'view>/Hospitals'}, {path: 'view>/Modalities'}], formatter: '.formatter.hospMod'}" />
+                    <Text text="{parts: [{path: 'ScanType'}, {path: 'view>/ScanTypeDescriptions', targetType: 'any'}], formatter: '.formatter.scanType'}" />
+                    <Text text="{Equipment}" />
                     <ObjectIdentifier title="{Material}" text="{MaterialDescription}" />
                     <Text text="{RISMaterialCode}" />
                     <Text text="{path: 'MaterialClass', formatter: '.formatter.classText'}" />
@@ -152,13 +170,26 @@
                     <Text text="{BatchExpiryDetails}" wrapping="true" />
                     <Text text="{parts: ['MaterialClass', 'Batch'], formatter: '.formatter.batchRule'}" />
                     <Text text="{parts: ['MaterialClass', 'EstimatedWaste'], formatter: '.formatter.waste'}" />
+                    <VBox alignItems="Center">
+                      <Text text="{WasteDocument}" wrapping="true" />
+                      <ObjectStatus text="{WasteStatus}" state="{path: 'WasteStatus', formatter: '.formatter.statusState'}" />
+                      <Button class="aamlCaseActionButton" text="{i18n>retryWastePosting}" type="Transparent" icon="sap-icon://refresh"
+                        press=".onRetryWastePosting"
+                        visible="{parts: [{path: 'Status', targetType: 'any'}, {path: 'MaterialClass', targetType: 'any'}, {path: 'WasteStatus', targetType: 'any'}, {path: 'SAPMaterialDocument', targetType: 'any'}, {path: 'SAPMaterialDocumentYear', targetType: 'any'}], formatter: '.formatter.canRetryCaseWaste'}"
+                        enabled="{parts: [{path: 'Status', targetType: 'any'}, {path: 'MaterialClass', targetType: 'any'}, {path: 'WasteStatus', targetType: 'any'}, {path: 'SAPMaterialDocument', targetType: 'any'}, {path: 'SAPMaterialDocumentYear', targetType: 'any'}], formatter: '.formatter.canRetryCaseWaste'}" />
+                    </VBox>
+                    <Text text="{path: 'AllocatedWaste', formatter: '.formatter.num3'}" />
                     <VBox class="aamlPostingHistoryCell" alignItems="Center" justifyContent="Center">
                       <Button class="aamlPostingHistoryButton" type="Transparent" icon="sap-icon://history"
                         text="{parts: ['PostingHistoryData', 'PostingVersion', 'Status', 'PostingHistoryDisplay', 'SAPMaterialDocument'], formatter: '.formatter.postingHistorySummary'}"
                         tooltip="View SAP posting cycles, documents and reversals" press=".onShowCasePostingHistory"
-                        visible="{parts: ['PostingHistoryData', 'PostingHistoryDisplay', 'SAPMaterialDocument'], formatter: '.formatter.hasPostingHistory'}" />
+                        visible="{parts: [{path: 'PostingHistoryData', targetType: 'any'}, {path: 'PostingHistoryDisplay', targetType: 'any'}, {path: 'SAPMaterialDocument', targetType: 'any'}], formatter: '.formatter.hasPostingHistory'}" />
                     </VBox>
-                    <ObjectStatus class="aamlStatus aamlCaseRowStatus" text="{Status}" state="{path: 'Status', formatter: '.formatter.caseStatusState'}" />
+                    <ObjectStatus class="aamlStatus aamlCaseRowStatus" text="{= ${Status} === 'PostingBlocked' ? ${i18n>statusPostingBlocked} : ${Status} }" state="{path: 'Status', formatter: '.formatter.caseStatusState'}" />
+                    <Button class="aamlCaseActionButton" text="{= ${Status} === 'PostingBlocked' ? ${i18n>unblockPosting} : ${i18n>blockPosting} }"
+                      icon="{= ${Status} === 'PostingBlocked' ? 'sap-icon://unlocked' : 'sap-icon://locked' }"
+                      type="Transparent" press=".onTogglePostingBlock"
+                      enabled="{parts: [{path: 'Status', targetType: 'any'}, {path: 'ErrorMessage', targetType: 'any'}], formatter: '.formatter.canToggleCasePosting'}" />
                     <Text class="aamlWrap aamlMsg" text="{ErrorMessage}" />
                   </cells>
                 </ColumnListItem>

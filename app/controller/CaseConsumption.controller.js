@@ -52,13 +52,34 @@ sap.ui.define([
             if (!/^[0-9a-fA-F-]{36}$/.test(id)) { return goBack(); }
 
             let session;
+            const model = this.getODataModel();
             try {
-                session = await this.getODataModel().bindContext(`/CaseSessions(${id})`,
+                session = await model.bindContext(`/CaseSessions(${id})`,
                     null, { $select: "ID,SessionNo,DateFrom,DateTo" }).requestObject();
             } catch (e) {
+                // Some CAP/OData deployments do not resolve the projected entity
+                // reliably by key. The transaction list is backed by this same
+                // entity, so retry through a filtered collection read before
+                // sending the user back to the list.
+                console.warn("Could not read the selected transaction by key; retrying through the transaction list.", e);
+            }
+            if (!session || !session.DateFrom || !session.DateTo) {
+                const binding = model.bindList("/CaseSessions", null, [], [new Filter("ID", FO.EQ, id)], {
+                    $select: "ID,SessionNo,DateFrom,DateTo"
+                });
+                try {
+                    const contexts = await binding.requestContexts(0, 1);
+                    session = contexts.length ? contexts[0].getObject() : null;
+                } catch (e) {
+                    console.error("Could not load the selected transaction from the transaction list.", e);
+                } finally {
+                    binding.destroy();
+                }
+            }
+            if (!session || !session.DateFrom || !session.DateTo) {
+                MessageBox.error("Could not open this transaction. Refresh the transaction list and try again.");
                 return goBack();
             }
-            if (!session || !session.DateFrom || !session.DateTo) { return goBack(); }
 
             this._from = session.DateFrom;
             this._to = session.DateTo;
@@ -70,15 +91,23 @@ sap.ui.define([
             this._clearSelection();
             this.byId("caseTable").unbindItems();
             this._applyFilters();
-            // Backfill missing SAP item numbers for already-posted cases in this period.
-            // A lookup failure must not prevent the user from opening the case review.
-            try {
-                await this.callAction("refreshSapDocumentItemsForPeriod", { dateFrom: this._from, dateTo: this._to });
-                this.notifyMaterialReportChanged("case");
-            } catch (e) {
-                console.warn("Could not refresh SAP material-document item numbers for the active period:", e);
-            }
-            await this._recalculatePeriodRows(false);
+            // Imported and edited cases are calculated when they are saved, and
+            // posting recalculates selected cases before sending them to SAP.
+            // Avoid repeating every stock/batch lookup on each visit to a period.
+            // Backfill SAP item references in the background so it doesn't hold
+            // the case table behind a page-wide busy overlay.
+            const routeVersion = this._caseRouteVersion = (this._caseRouteVersion || 0) + 1;
+            const dateFrom = this._from;
+            const dateTo = this._to;
+            this.callAction("refreshSapDocumentItemsForPeriod", { dateFrom, dateTo })
+                .then(results => {
+                    this.notifyMaterialReportChanged("case");
+                    if (routeVersion === this._caseRouteVersion && results && results.length) {
+                        const tableBinding = this.byId("caseTable").getBinding("items");
+                        if (tableBinding) { tableBinding.refresh(); }
+                    }
+                })
+                .catch(e => console.warn("Could not refresh SAP material-document item numbers for the active period:", e));
         },
 
         /** زرار Back (فوق على اليمين) والسهم اللي في كارت الفلاتر: الرجوع لسجل المعاملات (الأرقام بتتحدّث بعد أي Post). */
@@ -92,11 +121,48 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("caseSessions");
         },
 
-        onShowCasePostingHistory: function (oEvent) {
+        onShowCasePostingHistory: async function (oEvent) {
             const context = oEvent.getSource().getBindingContext();
             const row = context ? context.getObject() : {};
             const label = `Case ${row.CaseId || "—"} · Material ${row.Material || "—"}`;
-            this.openPostingHistory(oEvent, row, label);
+            const history = await this.openPostingHistory(oEvent, row, label);
+            if (!history) return;
+
+            const cycles = history.getProperty("/Cycles");
+            const references = cycles.filter(cycle => cycle.OriginalDocument && cycle.OriginalDocumentYear)
+                .map(cycle => ({ document: cycle.OriginalDocument, year: cycle.OriginalDocumentYear }));
+            if (!references.length) return;
+
+            try {
+                const result = await this.callFunction("readSapCaseDocumentScanTypes", {
+                    documentReferences: JSON.stringify(references)
+                }, "$direct");
+                const sapItems = Array.isArray(result) ? result : result?.value || [];
+                const itemNumber = value => String(value || "").trim().replace(/^0+(?=\d)/, "");
+                const view = this.getView().getModel("view");
+                const descriptions = new Map(Object.entries(view.getProperty("/ScanTypeDescriptions") || {}));
+
+                cycles.forEach((cycle, index) => {
+                    const itemNumbers = new Set(cycle.OriginalDocumentItems.map(itemNumber).filter(Boolean));
+                    const matched = sapItems.filter(item => item.MaterialDocument === cycle.OriginalDocument
+                        && item.MaterialDocumentYear === cycle.OriginalDocumentYear
+                        && (!row.Material || item.Material === row.Material)
+                        && (!item.CaseId || item.CaseId === row.CaseId)
+                        && (itemNumbers.size ? itemNumbers.has(itemNumber(item.MaterialDocumentItem))
+                            : item.CaseId && item.CaseId === row.CaseId));
+                    const scanTypes = matched.filter(item => item.ScanType).map(item => {
+                        const code = item.ScanType.trim();
+                        const description = String(item.ScanTypeDescription || "").trim();
+                        if (code && description) descriptions.set(code, description);
+                        const text = formatter.scanType(code, description ? { [code]: description } : {});
+                        return matched.length > 1 ? `Item ${itemNumber(item.MaterialDocumentItem)}: ${text}` : text;
+                    });
+                    if (scanTypes.length) history.setProperty(`/Cycles/${index}/ScanType`, scanTypes.join(" · "));
+                });
+                view.setProperty("/ScanTypeDescriptions", Object.fromEntries(descriptions));
+            } catch (error) {
+                console.warn("Could not read Scan Type for SAP posting history.", error);
+            }
         },
 
         /* =========================================================
@@ -193,6 +259,41 @@ sap.ui.define([
             const table = this.byId("caseTable");
             table.unbindItems();
             this._bindItems(filters);
+        },
+
+        onTogglePostingBlock: async function (event) {
+            const row = event.getSource().getBindingContext().getObject();
+            const unblock = row.Status === "PostingBlocked";
+            const vm = this.getView().getModel("view");
+            vm.setProperty("/busy", true);
+            try {
+                const result = await this.callAction(unblock ? "unblockCasePosting" : "blockCasePosting", { ID: row.ID });
+                this.notifyMaterialReportChanged("case", { recordIds: [row.ID], refreshSap: false });
+                this._clearSelection();
+                this.byId("caseTable").getBinding("items").refresh();
+                MessageToast.show(unblock ? this.getText("postingUnblocked", [result.Status]) : this.getText("postingBlocked"));
+            } catch (error) { this.showError(error); }
+            finally { vm.setProperty("/busy", false); this._syncSelection(); }
+        },
+
+        onRetryWastePosting: async function (event) {
+            const row = event.getSource().getBindingContext().getObject();
+            if (!formatter.canRetryCaseWaste(row.Status, row.MaterialClass, row.WasteStatus,
+                row.SAPMaterialDocument, row.SAPMaterialDocumentYear)) {
+                return MessageToast.show(this.getText("wasteRetryUnavailable"));
+            }
+            const vm = this.getView().getModel("view");
+            if (vm.getProperty("/busy")) { return; }
+            vm.setProperty("/busy", true);
+            try {
+                const result = await this.callAction("executeDailyClose", { serviceDate: row.ServiceDate,
+                    material: row.Material, plant: row.Plant, storageLocation: row.StorageLocation });
+                this.notifyMaterialReportChanged("case", { recordIds: [row.ID] });
+                this.byId("caseTable").getBinding("items").refresh();
+                const message = [result.Status, result.SAPMaterialDocument, result.Message].filter(Boolean).join(" · ");
+                (["Posted", "NoWaste"].includes(result.Status) ? MessageBox.success : MessageBox.warning)(message);
+            } catch (error) { this.showError(error); }
+            finally { vm.setProperty("/busy", false); this._syncSelection(); }
         },
 
         onRefresh: function () {
@@ -417,10 +518,17 @@ sap.ui.define([
                 const rows = res.value || [];
                 const posted = rows.filter(r => r.Status === "Posted").length;
                 const failed = rows.length - posted;
+                const wasteNeedsAttention = rows.some(row => row.Status === "Posted"
+                    && /(?:^|;\s*)Daily waste (?:Error|Incomplete|Blocked|WastePending|NothingToClose):/.test(row.Message || ""));
                 const lines = rows.map(r => `${r.CaseId}: ${r.Status}${r.SAPMaterialDocument ? " - " + r.SAPMaterialDocument : ""}${r.Message ? " (" + r.Message + ")" : ""}`);
-                const text = `${this.getText("postResult", [posted, failed])}\n\n${lines.join("\n")}`;
+                const summary = this.getText(wasteNeedsAttention ? "postResultWastePending" : "postResult", [posted, failed]);
+                const text = `${summary}\n\n${lines.join("\n")}`;
 
-                (failed ? MessageBox.warning : MessageBox.success)(text);
+                if (wasteNeedsAttention) {
+                    MessageBox.warning(text, { title: this.getText("postResultWastePendingTitle") });
+                } else {
+                    (failed ? MessageBox.warning : MessageBox.success)(text);
+                }
                 this._clearSelection();
                 this.byId("caseTable").getBinding("items").refresh();
             } catch (e) {

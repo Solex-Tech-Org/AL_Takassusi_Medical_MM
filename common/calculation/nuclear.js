@@ -41,19 +41,28 @@ function calculatePowderDailyWaste(totalActualMci, maxMciPerVial) {
 
 /**
  * Allocate `total` across items by weight (Actual mCi share). Rounded to `scale`
- * decimals; rounding residual goes to the largest item so the sum reconciles exactly.
+ * decimals using integer units and largest remainders, so no share can become
+ * negative and the sum equals the rounded group total, even with many cases.
  * items: [{ key, weight }] -> [{ key, share, amount }]
  */
 function allocateByShare(items, total, scale = 3) {
-  const sum = items.reduce((s, i) => s + i.weight, 0);
+  if (!Number.isFinite(Number(total)) || Number(total) < 0) throw new Error('Allocation total must be non-negative');
+  if (items.some(item => !Number.isFinite(Number(item.weight)) || Number(item.weight) < 0))
+    throw new Error('Allocation weights must be non-negative');
+  const sum = items.reduce((s, i) => s + Number(i.weight), 0);
   if (!(sum > 0)) throw new Error('Allocation weights must sum to a positive value');
-  const out = items.map(i => ({ key: i.key, share: r(i.weight / sum, 6), amount: r(total * i.weight / sum, scale), w: i.weight }));
-  const residual = r(total - out.reduce((s, o) => s + o.amount, 0), scale);
-  if (residual !== 0) {
-    const big = out.reduce((a, b) => (b.w > a.w ? b : a));
-    big.amount = r(big.amount + residual, scale);
-  }
-  return out.map(({ key, share, amount }) => ({ key, share, amount }));
+  const factor = 10 ** scale;
+  const units = Math.round(r(Number(total), scale) * factor);
+  if (!Number.isSafeInteger(units)) throw new Error('Allocation total exceeds supported precision');
+  const out = items.map((item, index) => {
+    const exact = units * Number(item.weight) / sum;
+    return { key: item.key, share: r(Number(item.weight) / sum, 6), units: Math.floor(exact), fraction: exact - Math.floor(exact), index };
+  });
+  const remainder = units - out.reduce((s, item) => s + item.units, 0);
+  const ranked = [...out].sort((a, b) => b.fraction - a.fraction
+    || String(a.key).localeCompare(String(b.key)) || a.index - b.index);
+  for (let i = 0; i < remainder; i++) ranked[i % ranked.length].units++;
+  return out.map(item => ({ key: item.key, share: item.share, amount: item.units / factor }));
 }
 
 /**

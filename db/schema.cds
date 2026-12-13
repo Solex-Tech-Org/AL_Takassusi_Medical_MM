@@ -18,6 +18,7 @@ type RowStatus       : String(20) enum {
     Received;
     Ready;
     Blocked;
+    PostingBlocked;
     Error;
     NeedsCorrection;
     Posted;
@@ -52,6 +53,8 @@ entity ConsumptionRequests : cuid, managed {
     CaseId                   : String(40) @mandatory;
     SourceRecordId           : String(80) @mandatory;
     ProcedureCode            : String(40);
+    Equipment                : String(40);
+    ScanType                 : String(40);
     RISMaterialCode          : String(40);
     ServiceDateTime          : Timestamp;
     ServiceDate              : Date;
@@ -305,36 +308,35 @@ entity SharedConsumptionItems : cuid {
     SAPMaterialDocument     : String(10);
     SAPMaterialDocumentYear : String(4);
     SAPMaterialDocumentItem : String(6);
+    PostingVersion          : Integer default 1;
     BatchAllocationsJson    : LargeString;
     AvailableAfter          : Decimal(15, 3);
     Message                 : String(255);
-    PostingVersion          : Integer default 1; // ← مضاف: bumped after cancellation -> new idempotency key
 }
 
-// ← مضاف: item-level cancellation audit for Shared Nursing lines
-@assert.unique: {
-    ItemPostingVersion: [SharedItem, PostingVersion, OriginalDocumentYear, OriginalDocument, OriginalDocumentItem]
-}
+// Item-level Shared Nursing reversals. Keep the history separate from the
+// mutable transaction line so a cancelled line can be safely reposted.
+@assert.unique: {SharedItemPostingItem: [SharedItem, PostingVersion, OriginalDocumentYear, OriginalDocument, OriginalDocumentItem]}
 entity SharedItemCancellations : cuid, managed {
-    SharedItem             : Association to SharedConsumptionItems;
-    Shared                 : Association to SharedConsumptions;
-    TransactionNo          : String(20);
-    Hospital               : String(20);
-    Modality               : String(20);
-    PostingVersion         : Integer;
-    Material               : String(40);
-    OriginalDocument       : String(10);
-    OriginalDocumentYear   : String(4);
-    OriginalDocumentItem   : String(6);
-    OriginalPostingDate    : Date;
-    ReversalDocument       : String(10);
-    ReversalDocumentYear   : String(4);
-    ReversalDocumentItem   : String(6);
-    ReversalPostingDate    : Date;
-    Status                 : String(20); // Processing | Cancelled | Failed | Uncertain
-    AttemptCount           : Integer default 0;
-    Reason                 : String(255);
-    Message                : String(500);
+    SharedItem              : Association to SharedConsumptionItems;
+    Shared                  : Association to SharedConsumptions;
+    TransactionNo           : String(20);
+    Hospital                : String(40);
+    Modality                : String(40);
+    PostingVersion          : Integer;
+    Material                : String(40);
+    OriginalDocument        : String(10);
+    OriginalDocumentYear    : String(4);
+    OriginalDocumentItem    : String(6);
+    OriginalPostingDate     : Date;
+    ReversalDocument        : String(10);
+    ReversalDocumentYear    : String(4);
+    ReversalDocumentItem    : String(6);
+    ReversalPostingDate     : Date;
+    Status                  : String(20); // Processing | Cancelled | Failed | Uncertain
+    AttemptCount            : Integer default 0;
+    Reason                  : String(255);
+    Message                 : String(500);
 }
 
 // ---------------- Configuration / master-data mirrors ----------------

@@ -10,6 +10,8 @@ const SOURCE_FIELDS = {
     CaseId: ['CaseId', 'Case ID', 'PROCEDURE_KEY'],
     SourceRecordId: ['SourceRecordId'],            // final RIS field to confirm
     ProcedureCode: ['ProcedureCode', 'Procedure Code', 'PROCEDURE_CODE'],
+    Equipment: ['Equipment', 'Equipment ID', 'Equipment Number', 'Equipment No', 'EQUIPMENT'],
+    ScanType: ['ScanType', 'Scan Type', 'SCAN_TYPE'],
     RISMaterialCode: ['RISMaterialCode', 'RIS Material Code', 'Material Code', 'MaterialCode', 'RIS_MATERIAL_CODE', 'MATERIAL_CODE', 'Material'],
     ServiceDate: ['ServiceDate', 'Service Date'],
     ServiceDateTime: ['ServiceDateTime', 'Service Date Time', 'PROCEDURE_END'],

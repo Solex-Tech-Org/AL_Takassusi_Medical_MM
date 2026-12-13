@@ -100,7 +100,10 @@ extend service MaterialConsumptionService {
 
     function calculateWaste(serviceDate: Date)           returns many WastePreview;
 
-    action   executeDailyClose(serviceDate: Date)        returns DailyCloseResult;
+    action   executeDailyClose(serviceDate: Date,
+                               material: String,
+                               plant: String,
+                               storageLocation: String)  returns DailyCloseResult;
 
     action   reverseWaste(dailyCloseId: UUID,
                           reason: String)                returns DailyCloseResult;

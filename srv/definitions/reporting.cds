@@ -23,6 +23,7 @@ extend service MaterialConsumptionService {
             ID,
             CaseId,
             ServiceDate,
+            Equipment,
             Hospital,
             Modality,
             Material,
@@ -60,6 +61,7 @@ extend service MaterialConsumptionService {
                     caseRow.SourceRecordId          as SourceRecordId,
                     cast('' as String(20))           as TransactionNo,
                     caseRow.ServiceDate             as ServiceDate,
+                    caseRow.Equipment               as Equipment,
                     caseRow.Hospital.Code           as Hospital,
                     caseRow.Modality.Code           as Modality,
                     caseRow.ProcedureCode           as ProcedureCode,
@@ -127,6 +129,7 @@ extend service MaterialConsumptionService {
                     sharedItem.Parent.Hospital.Code           as Hospital,
                     sharedItem.Parent.Modality.Code           as Modality,
                     cast('' as String(40))                    as ProcedureCode,
+                    cast('' as String(40))                    as Equipment,
                     cast('' as String(40))                    as RISMaterialCode,
                     cast(null as Decimal(15, 3))               as RISQuantity,
                     cast('' as String(10))                     as RISEntryUnit,
@@ -192,6 +195,8 @@ extend service MaterialConsumptionService {
         MaterialDescription        : String(80);
         ProductType                : String(10);
         CaseId                     : String(40);
+        ScanType                   : String(40);
+        ScanTypeDescription        : String(255);
         Plant                      : String(10);
         StorageLocation            : String(10);
         GoodsMovementType          : String(10);
@@ -220,6 +225,9 @@ extend service MaterialConsumptionService {
                                           movementType: String) returns many SapMaterialDocumentItem;
 
     function readSapMaterialDocumentItemsByReferences(documentReferences: LargeString)
+                                          returns many SapMaterialDocumentItem;
+
+    function readSapCaseDocumentScanTypes(documentReferences: LargeString)
                                           returns many SapMaterialDocumentItem;
 
     function readSapSharedNursingItems(postingDate: Date)       returns many SapMaterialDocumentItem;
