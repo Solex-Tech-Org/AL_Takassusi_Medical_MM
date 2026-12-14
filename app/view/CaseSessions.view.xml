@@ -1,414 +1,158 @@
-<mvc:View
-  controllerName="aaml.material.controller.CaseSessions"
-  xmlns:mvc="sap.ui.core.mvc"
-  xmlns="sap.m"
-  xmlns:core="sap.ui.core"
-  displayBlock="true"
->
-  <Page
-    showHeader="false"
-    enableScrolling="true"
-    class="app-page"
-    busy="{view>/busy}"
-  >
-    <content>
-      <VBox class="app-pad sapUiSizeCompact">
-        <Title
-          text="{i18n>caseTitle}"
-          level="H2"
-          class="aamlPageTitle"
-        />
-        <Text
-          text="{i18n>sessionsSubtitle}"
-          class="aamlPageSubtitle"
-        />
-        <!-- ============ Create ============ -->
-        <VBox class="aamlSection aamlSectionFirst">
-          <HBox
-            alignItems="End"
-            class="aamlFilterBar aamlCreateBar"
-          >
-            <VBox class="aamlFilterField aamlFilterActions">
-              <Label text="&#160;" />
-              <HBox class="aamlFilterButtons">
-                <Button
-                  text="{i18n>create}"
-                  icon="sap-icon://add"
-                  type="Emphasized"
-                  press=".onCreate"
-                  class="aamlBtn aamlBtnGo"
-                />
-                <Button
-                  text="{i18n>importExcel}"
-                  icon="sap-icon://upload"
-                  type="Default"
-                  press=".onImport"
-                  class="aamlBtn aamlBtnWide aamlExcelButton"
-                />
-                <Button
-                  text="{i18n>exportExcel}"
-                  icon="sap-icon://download"
-                  type="Default"
-                  press=".onExport"
-                  class="aamlBtn aamlBtnWide aamlExcelButton"
-                />
-              </HBox>
-            </VBox>
-          </HBox>
-        </VBox>
-        <!-- ============ Filters ============ -->
-        <VBox class="aamlSection">
-          <Toolbar class="aamlTableToolbar">
-            <core:Icon
-              src="sap-icon://filter"
-              class="aamlToolbarIcon"
-            />
-            <Title
-              text="{i18n>filters}"
-              level="H3"
-            />
-          </Toolbar>
-          <HBox
-            width="100%"
-            wrap="Wrap"
-            alignItems="End"
-            class="aamlFilterBar aamlFilter3"
-          >
-            <VBox class="aamlFilterField">
-              <Label
-                text="{i18n>colSessionId}"
-                labelFor="fSessionNo"
-              />
-              <Input
-                id="fSessionNo"
-                width="100%"
-                placeholder="{i18n>sharedFilterTransactionPlaceholder}"
-                submit=".onSearch"
-                liveChange=".onFilterInput"
-              />
-            </VBox>
-            <VBox class="aamlFilterField">
-              <Label
-                text="{i18n>filterDate}"
-                labelFor="fDate"
-              />
-              <DatePicker
-                id="fDate"
-                valueFormat="yyyy-MM-dd"
-                displayFormat="medium"
-                width="100%"
-                placeholder="{i18n>sharedFilterDatePlaceholder}"
-                change=".onFilterInput"
-              />
-            </VBox>
-            <VBox class="aamlFilterField">
-              <Label
-                text="{i18n>filterStatus}"
-                labelFor="fSessionStatus"
-              />
-              <Select
-                id="fSessionStatus"
-                width="100%"
-                selectedKey="ALL"
-                change=".onFilterInput"
-              >
-                <core:Item
-                  key="ALL"
-                  text="{i18n>filterAll}"
-                />
-                <core:Item
-                  key="Open"
-                  text="Open"
-                />
-                <core:Item
-                  key="Completed"
-                  text="Completed"
-                />
-                <core:Item
-                  key="Cancelled"
-                  text="{i18n>statusCancelled}"
-                />
-                <core:Item
-                  key="Partially Cancelled"
-                  text="{i18n>statusPartiallyCancelled}"
-                />
-                <core:Item
-                  key="Cancellation Failed"
-                  text="{i18n>statusCancellationFailed}"
-                />
-                <core:Item
-                  key="Cancellation Uncertain"
-                  text="{i18n>statusCancellationUncertain}"
-                />
-                <core:Item
-                  key="Cancellation Processing"
-                  text="{i18n>statusCancellationProcessing}"
-                />
-              </Select>
-            </VBox>
-            <VBox class="aamlFilterField aamlFilterActions">
-              <Label text="&#160;" />
-              <HBox class="aamlFilterButtons">
-                <Button
-                  text="{i18n>go}"
-                  icon="sap-icon://search"
-                  type="Emphasized"
-                  press=".onSearch"
-                  class="aamlBtn aamlBtnGo"
-                />
-                <Button
-                  text="{i18n>clear}"
-                  icon="sap-icon://clear-filter"
-                  type="Default"
-                  enabled="{view>/canClear}"
-                  press=".onClearFilters"
-                  class="aamlBtn aamlBtnClear"
-                />
-              </HBox>
-            </VBox>
-          </HBox>
-        </VBox>
-        <!-- ============ Previous Sessions ============ -->
-        <VBox class="aamlSection">
-          <!-- Toolbar ثابت: برّا الـ scroll الأفقي -->
-          <Toolbar class="aamlTableToolbar">
-            <core:Icon
-              src="sap-icon://history"
-              class="aamlToolbarIcon"
-            />
-            <Title
-              id="sessionsTitle"
-              text="{i18n>sessionsTitle}"
-              level="H3"
-            />
-            <ToolbarSpacer />
-            <Button
-              icon="sap-icon://refresh"
-              type="Transparent"
-              tooltip="{i18n>refresh}"
-              press=".onRefresh"
-            />
-          </Toolbar>
-          <ScrollContainer
-            horizontal="true"
-            vertical="false"
-            width="100%"
-            class="aamlTableScroll"
-          >
-            <Table
-              id="sessionsTable"
-              class="aamlTable"
-              width="100%"
-              fixedLayout="false"
-              showSeparators="Inner"
-              growing="true"
-              growingThreshold="50"
-              noDataText="{i18n>noSessions}"
-              updateFinished=".onTableUpdated"
-              items="{path: 'view>/FilteredSessions'}"
-            >
-              <columns>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                >
-                  <Text text="{i18n>colSessionId}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                >
-                  <Text text="{i18n>dateFrom}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                >
-                  <Text text="{i18n>dateTo}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                >
-                  <Text text="{i18n>colCreated}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                >
-                  <Text text="{i18n>colTotalCases}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                >
-                  <Text text="{i18n>colPostedCases}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                >
-                  <Text text="{i18n>colRemainingCases}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                  width="12rem"
-                >
-                  <Text text="{i18n>colStatus}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                  width="7rem"
-                >
-                  <Text text="{i18n>colCancel}" />
-                </Column>
-                <Column
-                  hAlign="Center"
-                  styleClass="aamlColCenter"
-                  width="7rem"
-                >
-                  <Text text="{i18n>colActions}" />
-                </Column>
-              </columns>
-              <items>
-                <ColumnListItem
-                  type="Active"
-                  press=".onSessionPress"
-                >
-                  <cells>
-                    <Text
-                      text="{view>SessionNo}"
-                      textAlign="Center"
-                      width="100%"
-                      class="aamlSessionIdText"
-                    />
-                    <Text text="{view>DateFrom}" />
-                    <Text text="{view>DateTo}" />
-                    <Text
-                      text="{path: 'view>createdAt', formatter: '.formatter.dateTime'}"
-                    />
-                    <Text text="{view>TotalCases}" />
-                    <Text text="{view>PostedCases}" />
-                    <Text text="{view>RemainingCases}" />
-                    <ObjectStatus
-                      class="aamlStatus aamlSessionStatus"
-                      text="{view>SessionStatus}"
-                      state="{path: 'view>SessionStatus', formatter: '.formatter.statusState'}"
-                    />
-                    <Button
-                      class="aamlCancelSessionButton"
-                      text="{= ${view>SessionStatus} === 'Cancellation Uncertain' ? ${i18n>reconcileSession} : ${i18n>cancelSession} }"
-                      icon="sap-icon://undo"
-                      type="Reject"
-                      tooltip="{= ${view>SessionStatus} === 'Cancellation Uncertain' ? ${i18n>reconcileSession} : ${i18n>cancelSession} }"
-                      enabled="{= ${view>CanCancel} &amp;&amp; !${view>/busy} }"
-                      press=".onCancelSession"
-                    />
-                    <Button
-                      class="aamlDeleteSessionButton"
-                      icon="sap-icon://delete"
-                      type="Transparent"
-                      tooltip="{i18n>deleteSession}"
-                      enabled="{= ${view>PostedCases} === 0 }"
-                      press=".onDeleteSession"
-                    />
-                  </cells>
-                </ColumnListItem>
-              </items>
-            </Table>
-          </ScrollContainer>
-        </VBox>
-      </VBox>
-    </content>
-    <dependents>
-      <Dialog
-        id="importDialog"
-        title="{i18n>importPreviewTitle}"
-        class="aamlImportDialog"
-        contentWidth="64rem"
-        draggable="true"
-      >
+<mvc:View controllerName="aaml.material.controller.CaseSessions"
+    xmlns:mvc="sap.ui.core.mvc"
+    xmlns="sap.m"
+    xmlns:core="sap.ui.core" displayBlock="true">
+    <Page showHeader="false" enableScrolling="true" class="app-page" busy="{view>/busy}">
         <content>
-          <VBox class="aamlImportBody">
-            <!-- ملف + ملخص -->
-            <HBox
-              class="aamlImportFileCard"
-              alignItems="Center"
-            >
-              <core:Icon
-                src="sap-icon://excel-attachment"
-                class="aamlImportFileIcon"
-              />
-              <VBox class="aamlImportFileInfo">
-                <Text
-                  id="importFileName"
-                  class="aamlImportFileName"
-                />
-                <Text
-                  id="importSummary"
-                  class="aamlImportSummary"
-                  wrapping="true"
-                />
-              </VBox>
-            </HBox>
-
-            <!-- الفترة -->
-            <HBox class="aamlImportPeriod">
-              <VBox class="aamlImportField">
-                <Label
-                  text="{i18n>dateFrom}"
-                  labelFor="importDateFrom"
-                  required="true"
-                />
-                <DatePicker
-                  id="importDateFrom"
-                  valueFormat="yyyy-MM-dd"
-                  displayFormat="medium"
-                  width="100%"
-                  placeholder="{i18n>dateFrom}"
-                />
-              </VBox>
-              <VBox class="aamlImportField">
-                <Label
-                  text="{i18n>dateTo}"
-                  labelFor="importDateTo"
-                  required="true"
-                />
-                <DatePicker
-                  id="importDateTo"
-                  valueFormat="yyyy-MM-dd"
-                  displayFormat="medium"
-                  width="100%"
-                  placeholder="{i18n>dateTo}"
-                />
-              </VBox>
-            </HBox>
-
-            <!-- ملاحظة الأعمدة -->
-            <MessageStrip
-              text="{i18n>importColumnHint}"
-              showIcon="true"
-              class="aamlImportHint"
-            />
-          </VBox>
+            <VBox class="app-pad sapUiSizeCompact">
+                <Title text="{i18n>caseTitle}" level="H2" class="aamlPageTitle" />
+                <Text text="{i18n>sessionsSubtitle}" class="aamlPageSubtitle" />
+                <!-- ============ Create ============ -->
+                <VBox class="aamlSection aamlSectionFirst">
+                    <HBox alignItems="End" class="aamlFilterBar aamlCreateBar">
+                        <VBox class="aamlFilterField aamlFilterActions">
+                            <Label text="&#160;" />
+                            <HBox class="aamlFilterButtons">
+                                <Button text="{i18n>create}" icon="sap-icon://add" type="Emphasized" press=".onCreate" class="aamlBtn aamlBtnGo" />
+                                <Button text="{i18n>importExcel}" icon="sap-icon://upload" type="Default" press=".onImport" class="aamlBtn aamlBtnWide aamlExcelButton" />
+                                <Button text="{i18n>exportExcel}" icon="sap-icon://download" type="Default" press=".onExport" class="aamlBtn aamlBtnWide aamlExcelButton" />
+                            </HBox>
+                        </VBox>
+                    </HBox>
+                </VBox>
+                <!-- ============ Filters ============ -->
+                <VBox class="aamlSection">
+                    <Toolbar class="aamlTableToolbar">
+                        <core:Icon src="sap-icon://filter" class="aamlToolbarIcon" />
+                        <Title text="{i18n>filters}" level="H3" />
+                    </Toolbar>
+                    <HBox width="100%" wrap="Wrap" alignItems="End" class="aamlFilterBar aamlFilter3">
+                        <VBox class="aamlFilterField">
+                            <Label text="{i18n>colSessionId}" labelFor="fSessionNo" />
+                            <Input id="fSessionNo" width="100%" placeholder="{i18n>sharedFilterTransactionPlaceholder}" submit=".onSearch" liveChange=".onFilterInput" />
+                        </VBox>
+                        <VBox class="aamlFilterField">
+                            <Label text="{i18n>filterDate}" labelFor="fDate" />
+                            <DatePicker id="fDate" valueFormat="yyyy-MM-dd" displayFormat="medium" width="100%" placeholder="{i18n>sharedFilterDatePlaceholder}" change=".onFilterInput" />
+                        </VBox>
+                        <VBox class="aamlFilterField">
+                            <Label text="{i18n>filterStatus}" labelFor="fSessionStatus" />
+                            <Select id="fSessionStatus" width="100%" selectedKey="ALL" change=".onFilterInput">
+                                <core:Item key="ALL" text="{i18n>filterAll}" />
+                                <core:Item key="Open" text="Open" />
+                                <core:Item key="Completed" text="Completed" />
+                                <core:Item key="Cancelled" text="{i18n>statusCancelled}" />
+                                <core:Item key="Partially Cancelled" text="{i18n>statusPartiallyCancelled}" />
+                                <core:Item key="Cancellation Failed" text="{i18n>statusCancellationFailed}" />
+                                <core:Item key="Cancellation Uncertain" text="{i18n>statusCancellationUncertain}" />
+                                <core:Item key="Cancellation Processing" text="{i18n>statusCancellationProcessing}" />
+                                <core:Item key="Cancellation Review Required" text="{i18n>statusCancellationReviewRequired}" />
+                            </Select>
+                        </VBox>
+                        <VBox class="aamlFilterField aamlFilterActions">
+                            <Label text="&#160;" />
+                            <HBox class="aamlFilterButtons">
+                                <Button text="{i18n>go}" icon="sap-icon://search" type="Emphasized" press=".onSearch" class="aamlBtn aamlBtnGo" />
+                                <Button text="{i18n>clear}" icon="sap-icon://clear-filter" type="Default" enabled="{view>/canClear}" press=".onClearFilters" class="aamlBtn aamlBtnClear" />
+                            </HBox>
+                        </VBox>
+                    </HBox>
+                </VBox>
+                <!-- ============ Previous Sessions ============ -->
+                <VBox class="aamlSection">
+                    <!-- Toolbar ثابت: برّا الـ scroll الأفقي -->
+                    <Toolbar class="aamlTableToolbar">
+                        <core:Icon src="sap-icon://history" class="aamlToolbarIcon" />
+                        <Title id="sessionsTitle" text="{i18n>sessionsTitle}" level="H3" />
+                        <ToolbarSpacer />
+                        <Button icon="sap-icon://refresh" type="Transparent" tooltip="{i18n>refresh}" press=".onRefresh" />
+                    </Toolbar>
+                    <ScrollContainer horizontal="true" vertical="false" width="100%" class="aamlTableScroll">
+                        <Table id="sessionsTable" class="aamlTable" width="100%" fixedLayout="false" showSeparators="Inner" growing="true" growingThreshold="50" noDataText="{i18n>noSessions}" updateFinished=".onTableUpdated" items="{path: 'view>/FilteredSessions'}">
+                            <columns>
+                                <Column hAlign="Center" styleClass="aamlColCenter">
+                                    <Text text="{i18n>colSessionId}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter">
+                                    <Text text="{i18n>dateFrom}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter">
+                                    <Text text="{i18n>dateTo}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter">
+                                    <Text text="{i18n>colCreated}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter">
+                                    <Text text="{i18n>colTotalCases}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter">
+                                    <Text text="{i18n>colPostedCases}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter">
+                                    <Text text="{i18n>colRemainingCases}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter" width="12rem">
+                                    <Text text="{i18n>colStatus}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter" width="7rem">
+                                    <Text text="{i18n>colCancel}" />
+                                </Column>
+                                <Column hAlign="Center" styleClass="aamlColCenter" width="7rem">
+                                    <Text text="{i18n>colActions}" />
+                                </Column>
+                            </columns>
+                            <items>
+                                <ColumnListItem type="Active" press=".onSessionPress">
+                                    <cells>
+                                        <Text text="{view>SessionNo}" textAlign="Center" width="100%" class="aamlSessionIdText" />
+                                        <Text text="{view>DateFrom}" />
+                                        <Text text="{view>DateTo}" />
+                                        <Text text="{path: 'view>createdAt', formatter: '.formatter.dateTime'}" />
+                                        <Text text="{view>TotalCases}" />
+                                        <Text text="{view>PostedCases}" />
+                                        <Text text="{view>RemainingCases}" />
+                                        <ObjectStatus class="aamlStatus aamlSessionStatus" text="{path: 'view>SessionStatus', formatter: '.formatter.sessionStatusText'}" state="{path: 'view>SessionStatus', formatter: '.formatter.statusState'}" />
+                                        <Button class="aamlCancelSessionButton" text="{= ${view>SessionStatus} === 'Cancellation Uncertain' ? ${i18n>reconcileSession} : ${i18n>cancelSession} }" icon="sap-icon://undo" type="Reject" tooltip="{= ${view>SessionStatus} === 'Cancellation Uncertain' ? ${i18n>reconcileSession} : ${i18n>cancelSession} }" enabled="{= ${view>CanCancel} &amp;&amp; !${view>/busy} }" press=".onCancelSession" />
+                                        <Button class="aamlDeleteSessionButton" icon="sap-icon://delete" type="Transparent" tooltip="{i18n>deleteSession}" enabled="{= ${view>PostedCases} === 0 }" press=".onDeleteSession" />
+                                    </cells>
+                                </ColumnListItem>
+                            </items>
+                        </Table>
+                    </ScrollContainer>
+                </VBox>
+            </VBox>
         </content>
-        <beginButton>
-          <Button
-            text="{i18n>importExcel}"
-            type="Emphasized"
-            icon="sap-icon://upload"
-            press=".onConfirmImport"
-          />
-        </beginButton>
-        <endButton>
-          <Button
-            text="{i18n>cancel}"
-            press=".onCancelImport"
-          />
-        </endButton>
-      </Dialog>
-    </dependents>
-  </Page>
+        <dependents>
+            <Dialog id="importDialog" title="{i18n>importPreviewTitle}" class="aamlImportDialog" contentWidth="64rem" draggable="true">
+                <content>
+                    <VBox class="aamlImportBody">
+                        <HBox class="aamlImportFileCard" alignItems="Center">
+                            <core:Icon src="sap-icon://excel-attachment" class="aamlImportFileIcon" />
+                            <VBox class="aamlImportFileInfo">
+                                <Text id="importFileName" class="aamlImportFileName" />
+                                <Text id="importSummary" class="aamlImportSummary" wrapping="true" />
+                            </VBox>
+                        </HBox>
+                        <HBox wrap="Wrap" alignItems="End" class="aamlFilterBar aamlFilterRange aamlImportPeriod">
+                            <VBox class="aamlImportField">
+                                <Label text="{i18n>dateFrom}" labelFor="importDateFrom" required="true" />
+                                <DatePicker id="importDateFrom" valueFormat="yyyy-MM-dd" displayFormat="medium" width="100%" placeholder="{i18n>dateFrom}" />
+                            </VBox>
+                            <VBox class="aamlImportField">
+                                <Label text="{i18n>dateTo}" labelFor="importDateTo" required="true" />
+                                <DatePicker id="importDateTo" valueFormat="yyyy-MM-dd" displayFormat="medium" width="100%" placeholder="{i18n>dateTo}" />
+                            </VBox>
+                        </HBox>
+                        <MessageStrip text="{i18n>importColumnHint}" showIcon="true" class="aamlImportHint" />
+                    </VBox>
+                </content>
+                <beginButton>
+                    <Button text="{i18n>importExcel}" type="Emphasized" icon="sap-icon://upload" press=".onConfirmImport" />
+                </beginButton>
+                <endButton>
+                    <Button text="{i18n>cancel}" icon="sap-icon://cancel" press=".onCancelImport" />
+                </endButton>
+            </Dialog>
+        </dependents>
+    </Page>
 </mvc:View>

@@ -315,7 +315,13 @@ sap.ui.define([
                 const contexts = await binding.requestContexts(0, 5000);
                 const ids = contexts.map(context => context.getProperty("ID")).filter(Boolean);
                 if (ids.length) {
-                    await this.callAction("calculateNuclear", { ids: ids });
+                    // Keep each SAP-heavy recalculation request below the OData
+                    // gateway timeout. Recalculation is idempotent, so completed
+                    // chunks are safe if a later chunk needs to be retried.
+                    const chunkSize = 8;
+                    for (let offset = 0; offset < ids.length; offset += chunkSize) {
+                        await this.callAction("calculateNuclear", { ids: ids.slice(offset, offset + chunkSize) });
+                    }
                     this.notifyMaterialReportChanged("case", { recordIds: ids, refreshSap: false });
                 }
                 // Rebind after recalculation and wait for the first page so the

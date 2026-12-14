@@ -203,7 +203,18 @@ async function fillCounts(result) {
       }
     }
     Object.assign(s, await counts(s.DateFrom, s.DateTo));
-    let cancellation = await cancellationSummary(s);
+    let cancellation;
+    try {
+      cancellation = await cancellationSummary(s);
+    } catch (error) {
+      // Keep the session list readable, but block cancellation until conflicting
+      // references to a SAP document have been reconciled.
+      console.error(`[CaseSessions] Cancellation references need review for ${s.SessionNo || s.ID}:`, error.message);
+      s.CancellableDocuments = 0;
+      s.CanCancel = false;
+      s.SessionStatus = 'Cancellation Review Required';
+      return;
+    }
     const refreshedRequests = await SELECT.from(ConsumptionRequests).columns('Status', 'PostingVersion')
       .where({ ServiceDate: { between: s.DateFrom, and: s.DateTo } });
     const hasRepostedDocuments = refreshedRequests.some(row => row.Status === 'Posted' && Number(row.PostingVersion || 1) > 1);

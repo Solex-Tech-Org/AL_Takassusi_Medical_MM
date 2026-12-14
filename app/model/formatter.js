@@ -7,7 +7,8 @@ sap.ui.define([], function () {
         Reversed: "Warning", Pending: "Warning", Received: "Information", Open: "Warning", Completed: "Success",
         Draft: "Warning", Posting: "Information", PartiallyPosted: "Warning", Simulated: "Warning",
         Cancelled: "Error", "Partially Cancelled": "Warning",
-        "Cancellation Failed": "Error", "Cancellation Uncertain": "Error", "Cancellation Processing": "Information"
+        "Cancellation Failed": "Error", "Cancellation Uncertain": "Error", "Cancellation Processing": "Information",
+        "Cancellation Review Required": "Error"
     };
     const postingHistoryEntries = value => {
         if (Array.isArray(value)) return value;
@@ -35,7 +36,10 @@ sap.ui.define([], function () {
         canRetryCaseWaste: (status, materialClass, wasteStatus, document, year) => status === "Posted"
             && ["NuclearLiquid", "NuclearPowder"].includes(materialClass)
             && !!String(document || "").trim() && !!String(year || "").trim()
-            && ["WastePending", "Error", "Incomplete"].includes(wasteStatus),
+            // executeDailyClose creates the next version when the previous
+            // close was safely reversed, so already-posted primary cases can
+            // recover their waste without reposting the consumption.
+            && ["WastePending", "Error", "Incomplete", "Reversed", "NoWaste"].includes(wasteStatus),
         canToggleCasePosting: (status, message) => status === "PostingBlocked" ||
             (["Received", "Ready", "Blocked", "NeedsCorrection", "Error"].includes(status)
                 && !/(?:SAP posting result (?:could not be confirmed|is uncertain)|uncertain POST|Do not retry until .*SAP|verify .*SAP before retrying)/i.test(message || "")),
@@ -83,6 +87,7 @@ sap.ui.define([], function () {
             return quantity == null ? "-" : `${Number(quantity)} ${unit || ""}`.trim();
         },
         statusState: s => STATE[s] || "None",
+        sessionStatusText: s => s === "Cancellation Review Required" ? "Cancellation Required" : (s || ""),
         caseStatusState: s => s === "Posted" ? "Information" : (STATE[s] || "None"),
         casePostingHistoryDisplay: (history, document, year, item) => history || (document ? `Current SAP document\nOriginal: ${document}/${year || ""}${item ? ` · Item(s) ${item}` : ""}` : ""),
         casePostingHistoryTooltip: (history, document, year, item) => history || (document ? `Current posting\nOriginal SAP document: ${document}/${year || ""}${item ? ` · Item(s) ${item}` : ""}` : ""),

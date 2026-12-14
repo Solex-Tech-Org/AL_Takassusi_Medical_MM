@@ -3,6 +3,7 @@
 const cds = require('@sap/cds');
 const { SELECT } = cds.ql;
 const { remoteReadsEnabled, remotePostingEnabled } = require('./s4-config');
+const nuclearCalc = require('../calculation/nuclear');
 const productCatalogApi = require('./s4-product-catalog-api');
 const log = cds.log('remote');
 
@@ -360,6 +361,16 @@ class RemoteS4MaterialApi {
         return batch;
     }
 
+    async listDailyReceivedBatches(args) {
+        const prefix = nuclearCalc.liquidBatchPrefixFromServiceDate(args.serviceDate);
+        const candidates = (await this._listBatchStock(args, true))
+            .filter(batch => String(batch.Batch || '').startsWith(prefix));
+        return Promise.all(candidates.map(async batch => ({
+            ...batch,
+            ReceivedQty: await this._dailyReceivedQuantity({ ...args, batch: batch.Batch })
+        })));
+    }
+
     async _dailyReceivedQuantity({ material, plant, storageLocation, batch, serviceDate }) {
         const config = cfg();
         const movementTypes = Array.isArray(config.goodsReceiptMovementTypes)
@@ -383,10 +394,13 @@ class RemoteS4MaterialApi {
             `Batch eq '${escapeOData(batch)}'`,
             "InventoryStockType eq '01'",
             "InventorySpecialStockType eq ''",
+            // Only debit-side receipts count as received stock. The same custom
+            // movement type can also be used for consumption (credit-side H).
+            "DebitCreditCode eq 'S'",
             `(${movementTypes.map(type => `GoodsMovementType eq '${escapeOData(type)}'`).join(' or ')})`
         ].join(' and ');
         const items = await remoteRows(SERVICES.document,
-            `${itemsPath}?$filter=${encodeURIComponent(filters)}&$select=MaterialDocumentYear,MaterialDocument,Material,Plant,StorageLocation,Batch,GoodsMovementType,InventoryStockType,InventorySpecialStockType,${quantityField},GoodsMovementIsCancelled&$format=json`);
+            `${itemsPath}?$filter=${encodeURIComponent(filters)}&$select=MaterialDocumentYear,MaterialDocument,Material,Plant,StorageLocation,Batch,GoodsMovementType,DebitCreditCode,InventoryStockType,InventorySpecialStockType,${quantityField},GoodsMovementIsCancelled&$format=json`);
         const documents = new Map();
         for (const item of items) {
             if (item.MaterialDocumentYear == null || item.MaterialDocument == null) continue;
@@ -727,6 +741,52 @@ class RemoteS4MaterialApi {
             Items: items.map(item => ({ ...item, MaterialDocumentItem: String(item.MaterialDocumentItem || '') })),
             Message: `Existing SAP material document found by Case ID '${caseId}'`
         };
+    }
+
+    async findResultsByCaseIds(caseIds) {
+        const config = cfg();
+        const path = String(config.goodsIssueCaseLookupPath || '').trim();
+        const field = String(config.goodsIssueCaseLookupField || '').trim();
+        const ids = [...new Set((caseIds || []).map(value => String(value || '').trim()).filter(Boolean))];
+        if (!ids.length) return new Map();
+        if (!path || !field || !path.startsWith('/') || !validFieldName(field))
+            throw new NotConfiguredError('S/4 material-document result lookup is not configured');
+        const api = await cds.connect.to(SERVICES.document);
+        const found = new Map();
+        // Keep the OData filter bounded while avoiding one request per case.
+        for (let offset = 0; offset < ids.length; offset += 20) {
+            const chunk = ids.slice(offset, offset + 20);
+            const filter = `(${chunk.map(id => `${field} eq '${escapeOData(id)}'`).join(' or ')})`;
+            const select = ['MaterialDocumentYear', 'MaterialDocument', 'MaterialDocumentItem', 'Material', 'Plant',
+                'StorageLocation', 'Batch', 'GoodsMovementType', 'QuantityInBaseUnit', 'EntryUnit',
+                'ShelfLifeExpirationDate', 'GoodsMovementIsCancelled', 'DebitCreditCode',
+                'ReversedMaterialDocument', 'ReversedMaterialDocumentYear', 'ReversedMaterialDocumentItem', field].join(',');
+            const rows = await remoteRowsPaged(api, path, { filter, select, inlineCount: false });
+            const grouped = new Map();
+            for (const item of rows) {
+                const caseId = String(item[field] || '').trim();
+                const document = String(item.MaterialDocument || '').trim();
+                const year = String(item.MaterialDocumentYear || '').trim();
+                if (!caseId || !document || !year) continue;
+                const key = `${caseId}|${year}|${document}`;
+                if (!grouped.has(key)) grouped.set(key, { caseId, year, document, items: [] });
+                grouped.get(key).items.push(item);
+            }
+            for (const group of grouped.values()) {
+                const current = found.get(group.caseId);
+                const candidate = {
+                    MaterialDocument: group.document,
+                    MaterialDocumentYear: group.year,
+                    Items: group.items.sort((a, b) => Number(a.MaterialDocumentItem || 0) - Number(b.MaterialDocumentItem || 0))
+                };
+                if (!current) found.set(group.caseId, {
+                    success: true, Documents: [candidate],
+                    Message: `SAP material documents found by Case ID '${group.caseId}'`
+                });
+                else current.Documents.push(candidate);
+            }
+        }
+        return found;
     }
 
     async findDocumentItems(document, year, scenario, includeCancelled = false) {
@@ -1150,6 +1210,17 @@ class MockS4MaterialApi {
         }).map(row => ({ ...row, ShelfLifeExpirationDate: dateOnly(row.ShelfLifeExpirationDate) || null }));
     }
 
+    async listDailyReceivedBatches({ material, plant, storageLocation, serviceDate }) {
+        const prefix = nuclearCalc.liquidBatchPrefixFromServiceDate(serviceDate);
+        const rows = await SELECT.from(this._stock()).where({ Material: material, Plant: plant, StorageLocation: storageLocation });
+        return rows.filter(row => {
+            const flags = eligibleBatch(row, row, row, serviceDate);
+            return String(row.Batch || '').startsWith(prefix) && flags.eligible
+                && Number(row.InventoryStockType || '01') === 1 && !String(row.InventorySpecialStockType || '').trim();
+        }).map(row => ({ ...row, ReceivedQty: row.ReceivedQty ?? row.UnrestrictedQty,
+            ShelfLifeExpirationDate: dateOnly(row.ShelfLifeExpirationDate) || null }));
+    }
+
     async getMaterialStock({ material, plant, storageLocation }) {
         const rows = await SELECT.from(this._stock()).where({ Material: material, Plant: plant, StorageLocation: storageLocation });
         return rows.filter(row => Number(row.InventoryStockType || '01') === 1 && !String(row.InventorySpecialStockType || '').trim())
@@ -1157,6 +1228,27 @@ class MockS4MaterialApi {
     }
 
     async findResultByCaseId(key) { return this.byKey.get(key) || null; }
+
+    async findResultsByCaseIds(caseIds) {
+        const wanted = new Set((caseIds || []).map(String));
+        const grouped = new Map();
+        for (const stored of this.documents.values()) for (const item of stored.Items || []) {
+            const caseId = String(item.CaseId || '');
+            if (!wanted.has(caseId) || item.GoodsMovementIsCancelled) continue;
+            const key = `${caseId}|${item.MaterialDocumentYear}|${item.MaterialDocument}`;
+            if (!grouped.has(key)) grouped.set(key, { caseId, document: item.MaterialDocument,
+                year: item.MaterialDocumentYear, items: [] });
+            grouped.get(key).items.push(item);
+        }
+        const found = new Map();
+        for (const group of grouped.values()) {
+            const candidate = { MaterialDocument: group.document, MaterialDocumentYear: group.year, Items: group.items };
+            if (!found.has(group.caseId)) found.set(group.caseId, { success: true, Documents: [],
+                Message: `Mock SAP material documents found by Case ID '${group.caseId}'` });
+            found.get(group.caseId).Documents.push(candidate);
+        }
+        return found;
+    }
 
     async postMaterialDocument(payload) {
         const existing = this.byKey.get(payload.IdempotencyKey);
@@ -1277,6 +1369,7 @@ class ConfiguredS4MaterialApi {
 
     getBatchStock(args) { return this._reader().getBatchStock(args); }
     listBatchStock(args) { return this._reader().listBatchStock(args); }
+    listDailyReceivedBatches(args) { return this._reader().listDailyReceivedBatches(args); }
     getRemoteBatchStock(args) { return this.remote.listBatchStock(args); }
     getMaterialStock(args) { return this._reader().getMaterialStock(args); }
     getRemoteMaterialStock(args) { return this.remote.getMaterialStock(args); }
@@ -1306,6 +1399,10 @@ class ConfiguredS4MaterialApi {
 
     findResultByCaseId(key, scenario, caseId) {
         return this._writer(scenario).findResultByCaseId(key, scenario, caseId);
+    }
+
+    findResultsByCaseIds(caseIds, scenario) {
+        return this._writer(scenario).findResultsByCaseIds(caseIds, scenario);
     }
 
     findDocumentItems(document, year, scenario, includeCancelled = false) {

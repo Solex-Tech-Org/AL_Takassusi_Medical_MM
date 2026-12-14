@@ -84,7 +84,7 @@ async function localLocations(row, plant) {
     return mappings.map(mapping => ({ ...mapping, Plant: plant }));
 }
 
-async function locationFor(row) {
+async function locationFor(row, lookupCache) {
     const plant = String(cds.env.aaml?.s4?.plant || '1100');
     if (!row.Hospital || !row.Modality) return [];
     if (remoteReadsEnabled()) {
@@ -97,7 +97,11 @@ async function locationFor(row) {
             return mappings;
         }
         try {
-            return await slocApi.findByHospitalAndModality(row.Hospital, row.Modality, plant);
+            const mappings = await cachedLookup(lookupCache, 'slocMappings', plant,
+                () => slocApi.listByPlant(plant));
+            return mappings.filter(mapping => mapping.Hospital === String(row.Hospital).trim()
+                && mapping.Modality === String(row.Modality).trim())
+                .map(({ Plant, StorageLocation }) => ({ Plant, StorageLocation }));
         } catch (error) {
             const notConfigured = error instanceof slocApi.NotConfiguredError;
             return {
@@ -109,8 +113,15 @@ async function locationFor(row) {
     return localLocations(row, plant);
 }
 
+async function cachedLookup(cache, namespace, lookupKey, load) {
+    if (!cache) return load();
+    const entries = cache[namespace] || (cache[namespace] = new Map());
+    if (!entries.has(lookupKey)) entries.set(lookupKey, Promise.resolve().then(load));
+    return entries.get(lookupKey);
+}
+
 /** Resolve SAP product, derived class, exact hospital/modality SLoc and movement rule. */
-async function determine(row, prohibited) {
+async function determine(row, prohibited, lookupCache) {
     const { MovementTypeConfig } = cds.entities('aaml.mc');
     const code = String(row.RISMaterialCode || '').trim();
     const issues = [];
@@ -121,9 +132,10 @@ async function determine(row, prohibited) {
         hasRisMaterialCode: Boolean(code)
     });
     try {
-        products = useRemoteReads
-            ? await productApi.getProductsByOldId(code)
-            : await localProduct(code, row.ProcedureCode);
+        const productKey = `${code}|${String(row.ProcedureCode || '').trim()}`;
+        products = await cachedLookup(lookupCache, 'products', productKey, () => useRemoteReads
+            ? productApi.getProductsByOldId(code)
+            : localProduct(code, row.ProcedureCode));
         log.info('Case material lookup completed', {
             readMode: useRemoteReads ? 'remote' : 'mock',
             matchCount: products.length
@@ -142,14 +154,17 @@ async function determine(row, prohibited) {
     const materialClass = classify(product);
     if (product && !materialClass) issues.push(...V.classification(product, materialClass));
 
-    const locationResult = await locationFor(row);
+    const plant = String(cds.env.aaml?.s4?.plant || '1100');
+    const locationKey = `${plant}|${String(row.Hospital || '').trim()}|${String(row.Modality || '').trim()}`;
+    const locationResult = await cachedLookup(lookupCache, 'locations', locationKey, () => locationFor(row, lookupCache));
     const maps = Array.isArray(locationResult) ? locationResult : [];
     if (!Array.isArray(locationResult) && locationResult?.error) issues.push(locationResult.error);
     issues.push(...V.location(maps));
     const location = maps.length === 1 ? maps[0] : null;
 
     const scenario = SCENARIO[materialClass] || null;
-    const movement = scenario ? await SELECT.one.from(MovementTypeConfig).where({ Scenario: scenario }) : null;
+    const movement = scenario ? await cachedLookup(lookupCache, 'movementTypes', scenario,
+        () => SELECT.one.from(MovementTypeConfig).where({ Scenario: scenario })) : null;
     if (scenario) {
         issues.push(...V.movementType(movement, prohibited));
         if (remotePostingEnabled(scenario) && /^DEMO/i.test(String(movement?.GoodsMovementType || '')))

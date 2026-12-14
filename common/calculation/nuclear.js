@@ -87,7 +87,12 @@ function fefoSelect(batches, requiredVials, { reservedByBatch = {}, serviceDate 
   const allocations = [];
   for (const b of eligible) {
     if (remaining <= 0) break;
-    const take = r(Math.min(remaining, Number(b.UnrestrictedQty) - reserved(b)));
+    // SAP posts VIL to three decimals. A smaller balance must not become a
+    // zero-quantity document line (or be rounded up beyond available stock).
+    const available = Math.floor((Number(b.UnrestrictedQty) - reserved(b) + Number.EPSILON) * 1000) / 1000;
+    if (available <= 0) continue;
+    const take = r(Math.min(remaining, available));
+    if (take <= 0) continue;
     allocations.push({ batch: b.Batch, shelfLifeExpirationDate: b.ShelfLifeExpirationDate, vials: take });
     remaining = r(remaining - take);
   }

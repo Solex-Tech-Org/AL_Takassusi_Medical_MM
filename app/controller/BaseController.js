@@ -146,7 +146,10 @@ sap.ui.define([
 
         /** Call an unbound OData V4 action; resolves to the result object. */
         callAction: async function (name, params) {
-            const op = this.getODataModel().bindContext(`/${name}(...)`);
+            // Long running CAP actions must not be wrapped in the model's
+            // automatic $batch request: the batch endpoint can time out while
+            // SAP work is still running. Send each action as its own request.
+            const op = this.getODataModel().bindContext(`/${name}(...)`, undefined, { $$groupId: "$direct" });
             Object.entries(params).forEach(([k, v]) => op.setParameter(k, v));
             await op.execute();
             const resultContext = op.getBoundContext();
@@ -155,7 +158,7 @@ sap.ui.define([
 
         /** Call an unbound OData V4 function using a deferred operation binding. */
         callFunction: async function (name, params, groupId) {
-            const bindingParameters = groupId ? { $$groupId: groupId } : undefined;
+            const bindingParameters = { $$groupId: groupId || "$direct" };
             const op = this.getODataModel().bindContext(`/${name}(...)`, undefined, bindingParameters);
             Object.entries(params || {}).forEach(([key, value]) => op.setParameter(key, value));
             await op.execute();

@@ -10,7 +10,7 @@
   "devDependencies": {
     "@cap-js/sqlite": "^3",
     "@sap/cds-dk": "^10",
-    "sass": "^1.109.0"
+    "sass": "^1.108.2"
   },
   "scripts": {
     "start": "cds-serve",
@@ -125,7 +125,8 @@
         "goodsReceiptQuantityField": "QuantityInBaseUnit",
         "goodsReceiptPostingDateField": "PostingDate",
         "goodsReceiptMovementTypes": [
-          "Z01"
+          "Z01",
+          "561"
         ],
         "wastePostingDateRule": "ServiceDate",
         "goodsIssueCaseLookupPath": "/A_MaterialDocumentItem",

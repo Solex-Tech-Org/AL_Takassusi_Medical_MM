@@ -65,7 +65,9 @@ function wastePosting(close, allocs, mv, key, postingDate) {
         DailyCloseId: close.ID, DailyGroupKey: close.DailyGroupKey,
         Items: allocs.map((a, i) => ({
             MaterialDocumentLine: (i + 1) * 10, GoodsMovementType: mv.GoodsMovementType, Material: a.Material,
-            Plant: a.Plant, StorageLocation: a.StorageLocation, Quantity: a.WasteVials, EntryUnit: 'VIL', Batch: a.Batch,
+            // Keep allocation/stock accounting in vials internally, but send
+            // the SAP waste movement in the nuclear activity unit.
+            Plant: a.Plant, StorageLocation: a.StorageLocation, Quantity: a.WasteMci, EntryUnit: 'MCi', Batch: a.Batch,
             CaseId: a.CaseId, Hospital: a.Hospital_Code ?? a.Hospital, Modality: a.Modality_Code ?? a.Modality,
             PrimaryDocumentReference: a.PrimaryDocumentReference, AllocationShare: a.AllocationShare
         }))

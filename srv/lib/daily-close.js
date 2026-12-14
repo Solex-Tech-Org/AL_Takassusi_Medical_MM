@@ -21,13 +21,16 @@ const closeResult = (c, message) => ({
 });
 
 /**
- * Calculate waste for all POSTED Nuclear primary rows of a service day, grouped per source batch
- * (Liquid: received - posted activity; Powder: ceiling(actual vials) - actual vials), then
- * allocate each batch's waste to cases by Actual mCi share. Each source batch is reconciled separately.
+ * Calculate waste for Nuclear primary rows of a service day. Liquid includes every eligible
+ * same-service-date batch, including untouched batches; Powder rounds each consumed batch up
+ * to whole opened vials. Each batch's waste is allocated to that day's cases by Actual mCi share.
  */
 async function computeWaste(serviceDate, { scope = {}, statuses = ['Posted'] } = {}) {
   const { ConsumptionRequests, BatchAllocations } = E();
   const s4 = getS4Api();
+  // Liquid waste is a service-date calculation. Current SAP stock can reflect
+  // later days' movements, so use same-day receipts minus this service day's
+  // case usage for both preview and actual close.
   const rows = (await SELECT.from(ConsumptionRequests).where({ ServiceDate: serviceDate, MaterialClass: { in: NUCLEAR }, Status: { in: statuses } }))
     .filter(row => sameScope(row, scope));
   if (!rows.length) return [];
@@ -39,7 +42,7 @@ async function computeWaste(serviceDate, { scope = {}, statuses = ['Posted'] } =
     if (!current.length) throw new Error(`Case ${row.CaseId}: current nuclear batch allocations are missing`);
     for (const a of current) {
       const k = `${row.Material}|${row.Plant}|${row.StorageLocation}|${a.Batch}`;
-      if (!groups.has(k)) groups.set(k, { row, batch: a.Batch, byRequest: new Map() });
+      if (!groups.has(k)) groups.set(k, { row, batch: a.Batch, byRequest: new Map(), liquid: false, allRows: null });
       const item = groups.get(k).byRequest.get(row.ID) || { row, vials: 0, mci: 0 };
       const vials = Number(a.Quantity ?? a.Vials);
       if (!a.Batch || !Number.isFinite(vials) || !(vials > 0)) throw new Error(`Case ${row.CaseId}: invalid nuclear batch allocation`);
@@ -48,14 +51,52 @@ async function computeWaste(serviceDate, { scope = {}, statuses = ['Posted'] } =
       groups.get(k).byRequest.set(row.ID, item);
     }
   }
+
+  const liquidScopes = new Map();
+  for (const row of rows.filter(item => item.MaterialClass === 'NuclearLiquid')) {
+    const key = `${row.Material}|${row.Plant}|${row.StorageLocation}`;
+    if (!liquidScopes.has(key)) liquidScopes.set(key, { scope: scopeOf(row), rows: [] });
+    liquidScopes.get(key).rows.push(row);
+  }
+  for (const { scope: liquidScope, rows: scopeRows } of liquidScopes.values()) {
+    const prefix = calc.liquidBatchPrefixFromServiceDate(serviceDate);
+    const dailyBatches = await s4.listDailyReceivedBatches({ ...liquidScope, serviceDate });
+    const byBatch = new Map(dailyBatches.map(batch => [String(batch.Batch), batch]));
+    const liquidGroupKey = group => `${group.row.Material}|${group.row.Plant}|${group.row.StorageLocation}`;
+    const keyForScope = `${liquidScope.material}|${liquidScope.plant}|${liquidScope.storageLocation}`;
+    for (const group of groups.values()) {
+      if (group.row.MaterialClass !== 'NuclearLiquid' || liquidGroupKey(group) !== keyForScope) continue;
+      if (!String(group.batch).startsWith(prefix) || !byBatch.has(String(group.batch)))
+        throw new Error(`Daily receipt quantity for Liquid batch ${group.batch} is unavailable; include all service-date batches in the receipt source`);
+    }
+    for (const batch of dailyBatches) {
+      const name = String(batch.Batch || '');
+      const received = batch.ReceivedQty == null || String(batch.ReceivedQty).trim() === '' ? NaN : Number(batch.ReceivedQty);
+      if (!Number.isFinite(received) || received < 0)
+        throw new Error(`Daily receipt quantity for Liquid batch ${name} is unavailable; configure the receipt-quantity source before daily close`);
+      const k = `${keyForScope}|${name}`;
+      let group = groups.get(k);
+      if (!group && received > 0) {
+        group = { row: scopeRows[0], batch: name, byRequest: new Map(), liquid: true, allRows: scopeRows };
+        groups.set(k, group);
+      }
+      if (group) {
+        group.liquid = true;
+        group.allRows = scopeRows;
+        group.receivedQty = received;
+      }
+    }
+  }
+
   const lines = [];
   for (const g of groups.values()) {
-    g.items = [...g.byRequest.values()].sort((a, b) => String(a.row.ID).localeCompare(String(b.row.ID)));
+    const usageItems = [...g.byRequest.values()].sort((a, b) => String(a.row.ID).localeCompare(String(b.row.ID)));
+    const allocationRows = g.liquid ? g.allRows : usageItems.map(item => item.row);
     // Every request contributing to one source-batch calculation must use the
     // same nuclear model, material class and vial activity capacity.
-    const maxValues = new Set(g.items.map(i => Number(i.row.MaximumMciPerVial)));
-    const materialClasses = new Set(g.items.map(i => i.row.MaterialClass));
-    const nuclearModels = new Set(g.items.map(i => i.row.NuclearModel));
+    const maxValues = new Set(allocationRows.map(row => Number(row.MaximumMciPerVial)));
+    const materialClasses = new Set(allocationRows.map(row => row.MaterialClass));
+    const nuclearModels = new Set(allocationRows.map(row => row.NuclearModel));
     if (maxValues.size !== 1 || !Number.isFinite([...maxValues][0]) || [...maxValues][0] <= 0)
       throw new Error(`Batch ${g.batch}: conflicting or invalid MaximumMciPerVial values for material ${g.row.Material}`);
     if (materialClasses.size !== 1 || nuclearModels.size !== 1)
@@ -63,29 +104,29 @@ async function computeWaste(serviceDate, { scope = {}, statuses = ['Posted'] } =
     const max = Number(g.row.MaximumMciPerVial);
     // SAP consumes the rounded quantity of EACH primary item. Use that exact
     // total for stock reconciliation; mCi remains the allocation weight.
-    const actualVials = calc.r(g.items.reduce((sum, item) => sum + item.vials, 0));
+    const actualVials = calc.r(usageItems.reduce((sum, item) => sum + item.vials, 0));
     let wasteVials, base;
     if (g.row.MaterialClass === 'NuclearLiquid') {
-      const stock = await s4.getBatchStock({
-        material: g.row.Material, plant: g.row.Plant, storageLocation: g.row.StorageLocation,
-        batch: g.batch, serviceDate
-      });
-      if (!stock || !(Number(stock.ReceivedQty) > 0))
+      base = Number(g.receivedQty);
+      if (!Number.isFinite(base) || !(base > 0))
         throw new Error(`Daily receipt quantity for Liquid batch ${g.batch} is unavailable; configure the receipt-quantity source before daily close`);
-      base = Number(stock.ReceivedQty);
       wasteVials = calc.r(base - actualVials);
       if (wasteVials < 0) throw new Error(`Batch ${g.batch}: posted quantity exceeds received quantity`);
     } else {
       const w = calc.calculatePowderDailyWaste(actualVials * max, max);
       wasteVials = w.wasteVials; base = w.openedVials;
     }
-    const alloc = calc.allocateByShare(g.items.map(i => ({ key: i.row.ID, weight: i.mci > 0 ? i.mci : i.vials * max })), wasteVials);
+    const weights = g.liquid
+      ? allocationRows.map(row => ({ key: row.ID, weight: Number(row.ActualMci) > 0 ? Number(row.ActualMci) : Number(row.PostingQuantity) * max }))
+      : usageItems.map(item => ({ key: item.row.ID, weight: item.mci > 0 ? item.mci : item.vials * max }));
+    const alloc = calc.allocateByShare(weights, wasteVials);
     const reconciled = calc.r(alloc.reduce((s, a) => s + a.amount, 0));
     if (reconciled !== calc.r(wasteVials)) throw new Error(`Batch ${g.batch}: allocations do not reconcile to waste`);
     for (const a of alloc) {
       const item = g.byRequest.get(a.key);
+      const allocationRow = item?.row || allocationRows.find(row => row.ID === a.key);
       lines.push({
-        row: item.row, Material: g.row.Material, Batch: g.batch, NuclearModel: g.row.NuclearModel, ActualVials: actualVials,
+        row: allocationRow, Material: g.row.Material, Batch: g.batch, NuclearModel: g.row.NuclearModel, ActualVials: actualVials,
         OpenedOrReceivedVials: base, GroupWasteVials: wasteVials, WasteVials: a.amount, WasteMci: calc.r(a.amount * max), AllocationShare: a.share
       });
     }
@@ -119,7 +160,7 @@ async function executeDailyClose(serviceDate, scope = {}) {
 }
 
 async function executeGroupDailyClose(serviceDate, scope) {
-  const { ConsumptionRequests, DailyCloses, WasteAllocations } = E();
+  const { ConsumptionRequests, DailyCloses, WasteAllocations, PostingLogs } = E();
   const rows = (await SELECT.from(ConsumptionRequests).where({ ServiceDate: serviceDate, MaterialClass: { in: NUCLEAR } }).orderBy('ID').forUpdate())
     .filter(row => sameScope(row, scope));
   const open = rows.filter(r => OPEN.includes(r.Status));
@@ -138,16 +179,50 @@ async function executeGroupDailyClose(serviceDate, scope) {
       latest = legacy; break;
     }
   }
+  let recalculatedNoWasteLines = null;
+  if (latest?.Status === 'NoWaste') {
+    const priorLines = await SELECT.from(WasteAllocations).where({ DailyClose_ID: latest.ID });
+    const hasSapDocument = !!latest.SAPMaterialDocument
+      || priorLines.some(line => line.SAPMaterialDocument || line.SAPMaterialDocumentYear);
+    if (hasSapDocument) return closeResult(latest,
+      'This NoWaste close has an SAP document reference. Verify it in SAP before recalculating.');
+    try { recalculatedNoWasteLines = await computeWaste(serviceDate, { scope }); }
+    catch (error) { return { ServiceDate: serviceDate, Status: 'Error', Message: error.message }; }
+    if (recalculatedNoWasteLines.some(line => Number(line.WasteVials) > 0)) {
+      // No SAP document was created for NoWaste; archive the zero result and
+      // let the normal flow create a fresh close from the corrected calculation.
+      await UPDATE(DailyCloses, latest.ID).with({ Status: 'Reversed' });
+      await UPDATE(WasteAllocations).with({ Status: 'Reversed' }).where({ DailyClose_ID: latest.ID });
+      latest = null;
+    } else {
+      return closeResult(latest, 'Daily close rechecked: no service-date waste remains.');
+    }
+  }
   if (latest && latest.Status !== 'Reversed') {
-    if (['Posted', 'NoWaste'].includes(latest.Status)) return closeResult(latest, 'Daily close already completed - existing result returned');
+    if (latest.Status === 'Posted') return closeResult(latest, 'Daily close already completed - existing result returned');
     if (latest.Status === 'Blocked') return closeResult(latest, 'Daily waste posting is blocked until the SAP result is checked manually');
-    return postWaste(latest);                                          // WastePending / Error -> retry with same idempotency key
+    if (latest.Status === 'Error' && !latest.SAPMaterialDocument) {
+      const [attempts, priorLines] = await Promise.all([
+        SELECT.from(PostingLogs).where({ DailyClose_ID: latest.ID }),
+        SELECT.from(WasteAllocations).where({ DailyClose_ID: latest.ID })
+      ]);
+      const definitelyRejected = attempts.length > 0 && attempts.every(attempt => attempt.Outcome === 'BusinessError');
+      const hasDocument = priorLines.some(line => line.SAPMaterialDocument);
+      if (definitelyRejected && !hasDocument) {
+        // SAP explicitly rejected the old quantities (for example M7/021).
+        // Archive that attempt and calculate a fresh service-date close.
+        await UPDATE(DailyCloses, latest.ID).with({ Status: 'Reversed' });
+        await UPDATE(WasteAllocations).with({ Status: 'Reversed' }).where({ DailyClose_ID: latest.ID });
+        latest = null;
+      }
+    }
+    if (latest) return postWaste(latest);                               // pending/uncertain errors keep their original idempotency key
   }
   const wastePostingDateRule = cfg().s4?.wastePostingDateRule;
   if (remotePostingEnabled('NuclearWaste') && !['ServiceDate', 'CurrentDate'].includes(wastePostingDateRule))
     return { ServiceDate: serviceDate, Status: 'Error', Message: 'Configure cds.aaml.s4.wastePostingDateRule as ServiceDate or CurrentDate before daily close.' };
   let lines;
-  try { lines = await computeWaste(serviceDate, { scope }); }
+  try { lines = recalculatedNoWasteLines || await computeWaste(serviceDate, { scope }); }
   catch (e) { return { ServiceDate: serviceDate, Status: 'Error', Message: e.message }; }
 
   const ID = cds.utils.uuid(); const Version = Math.max(0, ...history.map(close => Number(close.Version) || 0)) + 1;
@@ -191,6 +266,18 @@ async function postWaste(close) {
     await INSERT.into(PostingLogs).entries({ DailyClose_ID: close.ID, Scenario: 'NuclearWaste', IdempotencyKey: close.IdempotencyKey, Outcome: outcome, Message: msg.slice(0, 500) });
     return closeResult({ ...close, Status: 'Error' }, msg);
   };
+  if (remotePostingEnabled('NuclearWaste')) {
+    const recovered = await recoverExistingWastePost(close, allocs, s4);
+    if (recovered.kind === 'posted') return recovered.result;
+    if (recovered.kind === 'blocked') {
+      const message = recovered.message.slice(0, 500);
+      await UPDATE(DailyCloses, close.ID).with({ Status: 'Blocked', ErrorMessage: message });
+      await UPDATE(WasteAllocations).with({ Status: 'Error' }).where({ DailyClose_ID: close.ID, WasteVials: { '>': 0 } });
+      await INSERT.into(PostingLogs).entries({ DailyClose_ID: close.ID, Scenario: 'NuclearWaste',
+        IdempotencyKey: close.IdempotencyKey, Outcome: 'TechnicalError', Message: message });
+      return closeResult({ ...close, Status: 'Blocked', ErrorMessage: message }, message);
+    }
+  }
   if (!allocs.length)
     return fail('No WasteAllocations are linked to this DailyClose. SAP posting was not attempted; verify database relationships before retrying.', 'BusinessError');
   if (remotePostingEnabled('NuclearWaste') && /^DEMO/i.test(String(mv?.GoodsMovementType || '')))
@@ -239,14 +326,88 @@ async function postWaste(close) {
   return closeResult({ ...close, Status: 'Posted', SAPMaterialDocument: res.MaterialDocument, SAPMaterialDocumentYear: res.MaterialDocumentYear }, res.Message);
 }
 
+/** Recover a previously posted waste document before retrying a pending close after restart. */
+async function recoverExistingWastePost(close, allocations, s4) {
+  if (typeof s4.findResultsByCaseIds !== 'function') return { kind: 'blocked',
+    message: 'SAP waste result lookup is unavailable. Do not retry until the existing waste document is checked in SAP.' };
+  let byCase;
+  try {
+    byCase = await s4.findResultsByCaseIds([...new Set(allocations.map(row => row.CaseId).filter(Boolean))], 'NuclearWaste');
+  } catch (error) {
+    return { kind: 'blocked', message: `SAP waste state could not be checked safely. Do not retry until SAP is checked manually. ${error.message || error}` };
+  }
+  const docs = new Map();
+  for (const value of byCase.values()) for (const document of value.Documents || [value]) {
+    const key = `${document.MaterialDocumentYear}|${document.MaterialDocument}`;
+    if (!document.MaterialDocument || !document.MaterialDocumentYear) continue;
+    if (!docs.has(key)) docs.set(key, { ...document, Items: [] });
+    docs.get(key).Items.push(...(document.Items || []));
+  }
+  const expected = allocations.map(allocation => ({
+    allocation,
+    caseId: String(allocation.CaseId || '').trim()
+  }));
+  const caseField = String(cfg().s4?.goodsIssueCaseLookupField || 'YY1_CaseID_MMI');
+  const matchingDocuments = [];
+  let partialMatchCount = 0;
+  for (const document of docs.values()) {
+    const items = [...new Map(document.Items.map(item => [String(item.MaterialDocumentItem || ''), item])).values()]
+      .filter(item => !item.GoodsMovementIsCancelled
+        && String(item.DebitCreditCode || '').toUpperCase() === 'H'
+        && !String(item.ReversedMaterialDocument || '').trim());
+    const used = new Set();
+    let matched = 0;
+    const itemMatches = new Map();
+    for (const entry of expected) {
+      const index = items.findIndex((item, i) => !used.has(i)
+        && String(item[caseField] || item.CaseId || '').trim() === entry.caseId
+        && String(item.Material || '') === String(entry.allocation.Material || '')
+        && String(item.Plant || '') === String(entry.allocation.Plant || '')
+        && String(item.StorageLocation || '') === String(entry.allocation.StorageLocation || '')
+        && String(item.Batch || '') === String(entry.allocation.Batch || '')
+        && wasteQuantityMatches(item, entry.allocation));
+      if (index >= 0) {
+        used.add(index);
+        matched++;
+        itemMatches.set(entry.allocation.ID, items[index]);
+      }
+    }
+    if (matched === expected.length && expected.length) matchingDocuments.push({ document, itemMatches });
+    else partialMatchCount = Math.max(partialMatchCount, matched);
+  }
+  if (matchingDocuments.length > 1) return { kind: 'blocked',
+    message: `More than one SAP document matches all waste allocations for ${close.ServiceDate}; verify SAP before retrying.` };
+  if (!matchingDocuments.length) {
+    if (partialMatchCount) return { kind: 'blocked',
+      message: `An SAP document matches only part of the waste allocations for ${close.ServiceDate}; verify SAP before retrying to prevent duplicate waste posting.` };
+    return { kind: 'not-found' };
+  }
+  const { document, itemMatches } = matchingDocuments[0];
+  const { DailyCloses, WasteAllocations, PostingLogs } = E();
+  await UPDATE(DailyCloses, close.ID).with({ Status: 'Posted', ErrorMessage: null,
+    SAPMaterialDocument: document.MaterialDocument, SAPMaterialDocumentYear: document.MaterialDocumentYear });
+  for (const allocation of allocations) {
+    const item = itemMatches.get(allocation.ID);
+    await UPDATE(WasteAllocations, allocation.ID).with({ Status: 'Posted',
+      SAPMaterialDocument: document.MaterialDocument, SAPMaterialDocumentYear: document.MaterialDocumentYear,
+      SAPMaterialDocumentItem: item?.MaterialDocumentItem ? String(item.MaterialDocumentItem) : null });
+  }
+  await INSERT.into(PostingLogs).entries({ DailyClose_ID: close.ID, Scenario: 'NuclearWaste',
+    IdempotencyKey: close.IdempotencyKey, Outcome: 'Success',
+    Message: `Existing SAP waste document ${document.MaterialDocument}/${document.MaterialDocumentYear} recovered after app restart`,
+    SAPMaterialDocument: document.MaterialDocument, SAPMaterialDocumentYear: document.MaterialDocumentYear });
+  return { kind: 'posted', result: closeResult({ ...close, Status: 'Posted', ErrorMessage: null,
+    SAPMaterialDocument: document.MaterialDocument, SAPMaterialDocumentYear: document.MaterialDocumentYear },
+  `Existing SAP waste document ${document.MaterialDocument}/${document.MaterialDocumentYear} recovered; no new posting was sent`) };
+}
+
 /** Match by explicit request line or case + stock identity, never response order. */
 function matchWasteItem(allocation, offset, items, used, caseField) {
   const caseOf = item => String(item.CaseId || item[caseField] || '').trim();
   const matches = item => ['Material', 'Plant', 'StorageLocation', 'Batch'].every(field =>
     item[field] == null || String(item[field]) === String(allocation[field] || ''))
     && (!caseOf(item) || caseOf(item) === String(allocation.CaseId))
-    && (item.QuantityInBaseUnit == null && item.Quantity == null
-      || Math.abs(Number(item.QuantityInBaseUnit ?? item.Quantity) - Number(allocation.WasteVials)) < 0.0005);
+    && wasteQuantityMatches(item, allocation);
   let index = items.findIndex((item, i) => !used.has(i)
     && Number(item.MaterialDocumentLine) === (offset + 1) * 10 && matches(item));
   if (index < 0) index = items.findIndex((item, i) => !used.has(i)
@@ -260,6 +421,17 @@ function matchWasteItem(allocation, offset, items, used, caseField) {
   if (index < 0) return null;
   used.add(index);
   return items[index];
+}
+
+/** SAP reports base-unit quantity when available; fallback/mock rows may expose entry-unit quantity. */
+function wasteQuantityMatches(item, allocation) {
+  if (item.QuantityInBaseUnit != null)
+    return Math.abs(Number(item.QuantityInBaseUnit) - Number(allocation.WasteVials)) < 0.0005;
+  const entryQuantity = item.QuantityInEntryUnit ?? item.Quantity;
+  if (entryQuantity == null) return true;
+  const isMci = String(item.EntryUnit || '').trim().toUpperCase() === 'MCI';
+  const expected = Number(isMci ? allocation.WasteMci : allocation.WasteVials);
+  return Number.isFinite(expected) && Math.abs(Number(entryQuantity) - expected) < 0.0005;
 }
 
 /** Refresh every eligible case together using the exact daily-close algorithm. */
