@@ -39,7 +39,7 @@ sap.ui.define([], function () {
             // executeDailyClose creates the next version when the previous
             // close was safely reversed, so already-posted primary cases can
             // recover their waste without reposting the consumption.
-            && ["WastePending", "Error", "Incomplete", "Reversed", "NoWaste"].includes(wasteStatus),
+            && ["WastePending", "Error", "Incomplete", "Reversed"].includes(wasteStatus),
         canToggleCasePosting: (status, message) => status === "PostingBlocked" ||
             (["Received", "Ready", "Blocked", "NeedsCorrection", "Error"].includes(status)
                 && !/(?:SAP posting result (?:could not be confirmed|is uncertain)|uncertain POST|Do not retry until .*SAP|verify .*SAP before retrying)/i.test(message || "")),

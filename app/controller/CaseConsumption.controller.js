@@ -121,6 +121,28 @@ sap.ui.define([
             this.getOwnerComponent().getRouter().navTo("caseSessions");
         },
 
+        onShowQuantityDetails: function (oEvent) {
+            const row = oEvent.getSource().getBindingContext()?.getObject() || {};
+            const details = row.ReconciliationText || [
+                `Case: ${row.CaseId || '—'} · Material: ${row.Material || '—'}`,
+                `Actual mCi: ${row.ActualMci ?? '—'} · Maximum mCi/Vial: ${row.MaximumMciPerVial ?? '—'}`,
+                `Posting quantity: ${row.PostingQuantity ?? '—'} ${row.PostingUnit || ''}`,
+                `Batch: ${row.Batch || '—'}`,
+                'Detailed allocations are unavailable. Check that the CAP service is running the matching version.'
+            ].join('\n');
+            const dialog = new Dialog({
+                title: "Quantity details",
+                contentWidth: "38rem",
+                content: details.split("\n").map(line => new Text({
+                    text: line, wrapping: true
+                }).addStyleClass("sapUiTinyMarginBeginEnd sapUiTinyMarginTop")),
+                endButton: new Button({ text: "Close", press: () => dialog.close() }),
+                afterClose: () => dialog.destroy()
+            });
+            this.getView().addDependent(dialog);
+            dialog.open();
+        },
+
         onShowCasePostingHistory: async function (oEvent) {
             const context = oEvent.getSource().getBindingContext();
             const row = context ? context.getObject() : {};

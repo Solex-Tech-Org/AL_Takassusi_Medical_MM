@@ -72,7 +72,7 @@
             <Table id="caseTable" class="aamlTable" mode="MultiSelect" fixedLayout="false" showSeparators="Inner" growing="true" growingThreshold="50" noDataText="{i18n>noDataPeriod}" selectionChange=".onSelectionChange" updateFinished=".onTableUpdated" items="{
                 path: '/CaseConsumption',
                 parameters: {
-                  $select: 'ID,CaseId,ProcedureCode,Equipment,ScanType,RISMaterialCode,ServiceDate,Hospital,Modality,Material,MaterialDescription,MaterialClass,SAPProductType,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,BatchExpiryDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem,PostingVersion,PostingHistoryDisplay,PostingHistoryTooltip,PostingHistoryData,WasteDocument,WasteStatus,AllocatedWaste'
+                  $select: 'ID,CaseId,ProcedureCode,Equipment,ScanType,RISMaterialCode,ServiceDate,Hospital,Modality,Material,MaterialDescription,MaterialClass,SAPProductType,Quantity,EntryUnit,ActualMci,PostingQuantity,PostingUnit,MaximumMciPerVial,CalculatedVials,Batch,BatchDetails,BatchExpiryDetails,EstimatedWaste,Plant,StorageLocation,Status,ErrorMessage,SAPMaterialDocument,SAPMaterialDocumentYear,SAPMaterialDocumentItem,PostingVersion,PostingHistoryDisplay,PostingHistoryTooltip,PostingHistoryData,WasteDocument,WasteStatus,AllocatedWaste,ReconciliationText'
                 },
                 sorter: [
                   { path: 'ServiceDate', descending: true },
@@ -132,6 +132,9 @@
                   <Text text="{i18n>colWaste}" />
                 </Column>
                 <Column hAlign="Center" styleClass="aamlColCenter" width="14rem">
+                  <Text text="{i18n>colConsumptionDocument}" />
+                </Column>
+                <Column hAlign="Center" styleClass="aamlColCenter" width="14rem">
                   <Text text="{i18n>colWasteDocument}" />
                 </Column>
                 <Column hAlign="Center" styleClass="aamlColCenter" width="9rem">
@@ -170,6 +173,10 @@
                     <Text text="{BatchExpiryDetails}" wrapping="true" />
                     <Text text="{parts: ['MaterialClass', 'Batch'], formatter: '.formatter.batchRule'}" />
                     <Text text="{parts: ['MaterialClass', 'EstimatedWaste'], formatter: '.formatter.waste'}" />
+                    <VBox alignItems="Center">
+                      <Text text="{parts: ['SAPMaterialDocument', 'SAPMaterialDocumentYear', 'SAPMaterialDocumentItem'], formatter: '.formatter.sharedDocument'}" wrapping="true" />
+                      <Button text="Quantity details" type="Transparent" icon="sap-icon://detail-view" press=".onShowQuantityDetails" />
+                    </VBox>
                     <VBox alignItems="Center">
                       <Text text="{WasteDocument}" wrapping="true" />
                       <ObjectStatus text="{WasteStatus}" state="{path: 'WasteStatus', formatter: '.formatter.statusState'}" />

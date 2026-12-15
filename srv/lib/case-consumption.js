@@ -184,8 +184,9 @@ async function attachWasteDocuments(data) {
     const rows = Array.isArray(data) ? data : data ? [data] : [];
     const ids = rows.map(row => row.ID).filter(Boolean);
     if (!ids.length) return data;
-    const { WasteAllocations, DailyCloses } = E();
+    const { WasteAllocations, DailyCloses, BatchAllocations } = E();
     const allocations = await SELECT.from(WasteAllocations).where({ Request_ID: { in: ids } });
+    const batches = await SELECT.from(BatchAllocations).where({ Request_ID: { in: ids } });
     const closeIds = [...new Set(allocations.map(item => item.DailyClose_ID).filter(Boolean))];
     const closes = closeIds.length ? await SELECT.from(DailyCloses).where({ ID: { in: closeIds } }) : [];
     const byClose = new Map(closes.map(close => [close.ID, close]));
@@ -194,10 +195,35 @@ async function attachWasteDocuments(data) {
             .sort((a, b) => Number(byClose.get(b.DailyClose_ID)?.Version || 0) - Number(byClose.get(a.DailyClose_ID)?.Version || 0));
         const latest = linked[0] && byClose.get(linked[0].DailyClose_ID);
         const current = latest ? linked.filter(item => item.DailyClose_ID === latest.ID) : [];
-        row.WasteDocument = [...new Set(current.filter(item => item.SAPMaterialDocument).map(item =>
-            `${item.SAPMaterialDocument}/${item.SAPMaterialDocumentYear}${item.SAPMaterialDocumentItem ? '/' + item.SAPMaterialDocumentItem : ''}`))].join('\n') || null;
-        row.WasteStatus = latest?.Status || (isNuclearCase(row) && row.Status === 'Posted' ? 'WastePending' : null);
         row.AllocatedWaste = current.length ? calc.r(current.reduce((sum, item) => sum + Number(item.WasteVials || 0), 0)) : null;
+        // A zero share has no SAP waste item, even if another case in the
+        // same daily close failed. Do not display the group's error for it.
+        const noWaste = current.length > 0 && current.every(item => Number(item.WasteVials || 0) === 0);
+        row.WasteDocument = [...new Set(current.filter(item => Number(item.WasteVials || 0) > 0 && item.SAPMaterialDocument).map(item =>
+            `${item.SAPMaterialDocument}/${item.SAPMaterialDocumentYear}${item.SAPMaterialDocumentItem ? '/' + item.SAPMaterialDocumentItem : ''}`))].join('\n') || null;
+        row.WasteStatus = noWaste ? 'NoWaste' : latest?.Status || (isNuclearCase(row) && row.Status === 'Posted' ? 'WastePending' : null);
+        const ref = item => item.SAPMaterialDocument
+            ? `${item.SAPMaterialDocument}/${item.SAPMaterialDocumentYear || '—'}${item.SAPMaterialDocumentItem ? '/' + item.SAPMaterialDocumentItem : ''}` : '—';
+        const qty = value => value == null || value === '' ? '—' : Number(value).toFixed(3);
+        const currentBatches = batches.filter(item => item.Request_ID === row.ID && item.IsCurrent !== false)
+            .sort((a, b) => Number(a.Sequence || 0) - Number(b.Sequence || 0));
+        row.ReconciliationText = [
+            `Case: ${row.CaseId || '—'} · Material: ${row.Material || '—'}`,
+            `Location: ${row.Plant || '—'} / ${row.StorageLocation || '—'}`,
+            `Actual mCi: ${qty(row.ActualMci)} · Maximum mCi/Vial: ${qty(row.MaximumMciPerVial)}`,
+            `Posting quantity: ${qty(row.PostingQuantity)} ${row.PostingUnit || ''}`,
+            `Consumption document: ${ref(row)}`,
+            'Stored batch allocations',
+            ...currentBatches.map(item => `${item.Batch || '—'} · ${qty(item.Quantity ?? item.Vials)} ${item.Unit || 'VIL'} · ${qty(item.Mci)} mCi · SAP ${ref(item)}`),
+            ...(currentBatches.length ? [] : ['No current batch allocations recorded.']),
+            `Waste allocation · ${row.WasteStatus || '—'}${latest ? ` · Close version ${latest.Version}` : ''}`,
+            ...current.map(item => `${item.Batch || '—'} · ${qty(item.WasteVials)} VIL · ${item.Status || '—'} · SAP ${ref(item)}`),
+            ...(current.length ? [] : ['No waste allocations recorded.']),
+            'Values shown are stored application records. SAP item quantities have not been fetched for this view.'
+        ].join('\n');
+        if (!noWaste && latest?.ErrorMessage) {
+            row.ErrorMessage = [...new Set([row.ErrorMessage, latest.ErrorMessage].filter(Boolean))].join('\n').slice(0, 500);
+        }
     }
     return data;
 }

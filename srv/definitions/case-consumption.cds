@@ -43,7 +43,8 @@ extend service MaterialConsumptionService {
             PostingHistory,
             virtual null as WasteDocument : String(4000),
             virtual null as WasteStatus : String(30),
-            virtual null as AllocatedWaste : Decimal(15, 3)
+            virtual null as AllocatedWaste : Decimal(15, 3),
+            virtual null as ReconciliationText : LargeString
         }
         where
             Status in (

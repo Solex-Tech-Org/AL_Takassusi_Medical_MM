@@ -807,6 +807,14 @@ class RemoteS4MaterialApi {
             .sort((left, right) => Number(left.MaterialDocumentItem || 0) - Number(right.MaterialDocumentItem || 0));
     }
 
+    async getMaterialDocumentHeaderText(document, year) {
+        const path = String(cfg().materialDocumentHeaderPath || '/A_MaterialDocumentHeader').trim();
+        if (!path.startsWith('/') || path === '/') throw new NotConfiguredError('SAP material document header path is not configured');
+        const key = `${path}(MaterialDocumentYear='${escapeOData(year)}',MaterialDocument='${escapeOData(document)}')`;
+        const rows = await remoteRows(SERVICES.document, `${key}?$select=MaterialDocumentHeaderText&$format=json`);
+        return String(rows[0]?.MaterialDocumentHeaderText || '').trim();
+    }
+
     async getMaterialDocumentPostingDate(document, year) {
         const config = cfg();
         const path = String(config.materialDocumentHeaderPath || '/A_MaterialDocumentHeader').trim();
@@ -1269,6 +1277,7 @@ class MockS4MaterialApi {
         this.byKey.set(payload.IdempotencyKey, result);
         this.documents.set(`${result.MaterialDocumentYear}|${result.MaterialDocument}`, {
             result,
+            HeaderText: payload.MaterialDocumentHeaderText,
             PostingDate: dateOnly(payload.PostingDate) || null,
             PostingScenario: payload.PostingScenario,
             Items: payload.Items.map((item, index) => ({
@@ -1281,6 +1290,10 @@ class MockS4MaterialApi {
             Cancelled: false
         });
         return result;
+    }
+
+    async getMaterialDocumentHeaderText(document, year) {
+        return this.documents.get(`${year}|${document}`)?.HeaderText || '';
     }
 
     async getMaterialDocumentPostingDate(document, year) {
@@ -1408,6 +1421,10 @@ class ConfiguredS4MaterialApi {
     findDocumentItems(document, year, scenario, includeCancelled = false) {
         const writer = this._writer(scenario);
         return writer.findDocumentItems ? writer.findDocumentItems(document, year, scenario, includeCancelled) : Promise.resolve([]);
+    }
+
+    getMaterialDocumentHeaderText(document, year, scenario) {
+        return this._writer(scenario).getMaterialDocumentHeaderText(document, year);
     }
 
     getMaterialDocumentPostingDate(document, year, scenario) {

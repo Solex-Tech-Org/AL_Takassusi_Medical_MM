@@ -20,6 +20,40 @@ const closeResult = (c, message) => ({
   Message: message ?? c?.ErrorMessage, SAPMaterialDocument: c?.SAPMaterialDocument, SAPMaterialDocumentYear: c?.SAPMaterialDocumentYear
 });
 
+/** Check the combined quantity for each stock identity before sending a waste document. */
+async function verifyWasteStock(allocations, s4, postingDate) {
+  const scopes = new Map();
+  for (const allocation of allocations) {
+    const { Material: material, Plant: plant, StorageLocation: storageLocation, Batch: batch } = allocation;
+    const quantity = Number(allocation.WasteVials);
+    if (!material || !plant || !storageLocation || !batch || !Number.isFinite(quantity) || quantity <= 0)
+      throw new Error('Waste allocation has an invalid stock identity or quantity.');
+    const key = JSON.stringify([material, plant, storageLocation]);
+    if (!scopes.has(key)) scopes.set(key, { material, plant, storageLocation, batches: new Map() });
+    const batches = scopes.get(key).batches;
+    batches.set(batch, calc.r((batches.get(batch) || 0) + quantity));
+  }
+  const shortages = [];
+  for (const { material, plant, storageLocation, batches } of scopes.values()) {
+    const stock = await s4.listBatchStock({ material, plant, storageLocation,
+      serviceDate: postingDate, casePostingDate: postingDate });
+    if (!Array.isArray(stock)) throw new Error('SAP batch stock could not be verified.');
+    const available = new Map();
+    for (const item of stock) {
+      const raw = item.UnrestrictedQty;
+      const quantity = Number(raw);
+      if (!item.Batch || raw == null || String(raw).trim() === '' || !Number.isFinite(quantity))
+        throw new Error('SAP returned an invalid batch stock quantity.');
+      available.set(String(item.Batch), (available.get(String(item.Batch)) || 0) + quantity);
+    }
+    for (const [batch, required] of batches) {
+      const quantity = Math.max(0, Math.floor(((available.get(String(batch)) || 0) + Number.EPSILON) * 1000) / 1000);
+      if (required > quantity) shortages.push(`${material}/${plant}/${storageLocation}/${batch}: required ${required.toFixed(3)} VIL, available ${quantity.toFixed(3)} VIL`);
+    }
+  }
+  return shortages;
+}
+
 /**
  * Calculate waste for Nuclear primary rows of a service day. Liquid includes every eligible
  * same-service-date batch, including untouched batches; Powder rounds each consumed batch up
@@ -289,6 +323,20 @@ async function postWaste(close) {
   if (remotePostingEnabled('NuclearWaste') && !['ServiceDate', 'CurrentDate'].includes(wastePostingDateRule))
     return fail('Configure cds.aaml.s4.wastePostingDateRule as ServiceDate or CurrentDate before daily close.', 'BusinessError');
   const postingDate = wastePostingDateRule === 'ServiceDate' ? close.ServiceDate : new Date().toISOString().slice(0, 10);
+  // Recovery must run first, since a previously posted document may already have
+  // consumed the stock. Only check availability before a new remote submission.
+  if (remotePostingEnabled('NuclearWaste')) {
+    let shortages;
+    try {
+      // Posting and read modes can differ in hybrid configurations. Always use
+      // the remote stock source for a remote SAP submission.
+      shortages = await verifyWasteStock(allocs, { listBatchStock: args => s4.getRemoteBatchStock(args) }, postingDate);
+    }
+    catch (error) {
+      return fail(`SAP waste stock could not be verified. No posting was sent. ${error.message}`, 'TechnicalError');
+    }
+    if (shortages.length) return fail(`Insufficient batch stock. No waste posting was sent. ${shortages.join('; ')}`, 'BusinessError');
+  }
   const body = payload.wastePosting(close, allocs, mv, close.IdempotencyKey, postingDate);
   let res;
   try { res = await s4.postMaterialDocument(body); }
@@ -372,6 +420,20 @@ async function recoverExistingWastePost(close, allocations, s4) {
         itemMatches.set(entry.allocation.ID, items[index]);
       }
     }
+    const hasCaseCandidate = items.some(item => expected.some(entry => entry.caseId &&
+      String(item[caseField] || item.CaseId || '').trim() === entry.caseId));
+    if (!matched && !hasCaseCandidate) continue;
+    let header;
+    try {
+      header = await s4.getMaterialDocumentHeaderText(document.MaterialDocument, document.MaterialDocumentYear, 'NuclearWaste');
+    } catch (error) {
+      return { kind: 'blocked', message: `Could not verify SAP document ${document.MaterialDocument}/${document.MaterialDocumentYear} as waste. Check SAP before retrying. ${error.message || error}` };
+    }
+    // Consumption and waste can share the same movement type and quantity.
+    if (String(header || '').startsWith('AAML NM Consumption ')) continue;
+    if (String(header || '').trim() !== `AAML NM Waste ${close.ServiceDate}`) return { kind: 'blocked',
+      message: `SAP document ${document.MaterialDocument}/${document.MaterialDocumentYear} matches cases but its header does not identify the waste for ${close.ServiceDate}. Verify SAP before retrying.` };
+    if (!matched) return { kind: 'blocked', message: `Existing SAP waste document ${document.MaterialDocument}/${document.MaterialDocumentYear} has matching cases but different batch or quantity. Verify SAP before retrying.` };
     if (matched === expected.length && expected.length) matchingDocuments.push({ document, itemMatches });
     else partialMatchCount = Math.max(partialMatchCount, matched);
   }
@@ -510,5 +572,5 @@ async function getNuclearPostingStatus(caseId) {
   }
   return out;
 }
-module.exports = { computeWaste, previewWaste, executeDailyClose, reverseWaste, getNuclearPostingStatus,
+module.exports = { computeWaste, previewWaste, executeDailyClose, reverseWaste, getNuclearPostingStatus, verifyWasteStock,
   refreshWasteEstimates, assertWasteGroupOpen, matchWasteItem, groupKey };
